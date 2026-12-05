@@ -201,7 +201,7 @@ LEAD_X    = (3.0, 5.0)   # board-only case: power-lead slot in the side wall, as
                     # It runs down through the base so the board drops in with the leads already soldered on.
 LEAD_RISE = 1.8     # board-only case: height of that slot above the PCB's top face
 
-# --- name sunk into the plate's outer face: the system is "mopuc", each one is a numbered puc ---
+# --- name sunk into the plate's outer face: the system is "MoPuc", each one is a numbered puc ---
 LABEL      = "puc"     # word over the board section; "" = no numbered plates
 LABEL_NUM  = "%02d"    # number over the battery section; one plate is exported per number, as plate_puc01.stl ...
 PUCS       = (1, 10)   # first and last number; or on the command line:  -- --pucs 1-12
