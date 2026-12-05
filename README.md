@@ -7,6 +7,11 @@ Wireless IMU motion-capture pucs: firmware, the monitor/recorder that runs on th
 | `fw/` | Puc and receiver firmware: patches on top of the SlimeVR nRF firmware, a build script and built images |
 | `recorder/` | Python monitor (live web page with a record button) and command-line take recorder |
 | `puc_case/` | Case STLs and the Blender script that generates them |
+| `skeleton/` | Body model: a 15-segment skeleton fitted to a performer from a camera take |
+| `pcb_design/` | Parts list for the custom puc board (the board design is still in progress) |
+
+No performer data is in this repo. Recorded takes and fitted skeletons belong to each performer, who decides what
+happens to them.
 
 ## Firmware (`fw/`)
 
@@ -74,6 +79,22 @@ close SlimeVR Server first.
 
 Units are millimetres. Print notes are in the header of the script.
 
+## Skeleton (`skeleton/`)
+
+`skeleton.py` fits a 15-segment humanoid (one segment per puc) to one performer from a camera take of 26 body
+points. Needs Python 3 with `numpy`.
+
+    python skeleton.py fit <camera take folder> [-o performer.json]
+
+The model, the segment frames and the take format are described in the header of the script. The fitted skeletons
+are written to `skeleton/dancers/`, which is not part of the repo.
+
+## Puc board (`pcb_design/`)
+
+`parts_list.md` is the parts list for a custom puc board: nRF52840 module, ICM-45688-P IMU, QMC6309 magnetometer,
+LiPo charger and dock pads. The board design is still being worked on and is not in the repo yet. The pucs built so
+far use a ProMicro nRF52840 with a stacked sensor board.
+
 ## Credits and licences
 
 The firmware in `fw/` is derived from [SlimeVR-Tracker-nRF](https://github.com/SlimeVR/SlimeVR-Tracker-nRF) and
@@ -95,4 +116,5 @@ Under the Nordic 5-Clause licence the images may only be used with a Nordic Semi
 
 Mopuc is not affiliated with or endorsed by SlimeVR.
 
-The licence for Mopuc's own work (the recorder, the case and the firmware changes) has not been chosen yet.
+The licence for Mopuc's own work (the recorder, the skeleton, the case, the parts list and the firmware changes)
+has not been chosen yet.

@@ -31,3 +31,11 @@ __pycache__/
 # Case: the board-only (no battery) variant is shelved
 /puc_case/stl/board only/
 /puc_case/stl/shell_board_only.stl
+
+# Performer data is never part of the repo: it belongs to each performer
+/skeleton/dancers/
+/sample_take_*/
+
+# Puc board: still being designed; only the parts list is published for now
+/pcb_design/*
+!/pcb_design/parts_list.md
