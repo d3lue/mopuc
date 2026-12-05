@@ -1,0 +1,8 @@
+Mopuc
+Copyright 2026 Daniel Blue
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The firmware in fw/ is derived from SlimeVR-Tracker-nRF and SlimeVR-Tracker-nRF-Receiver,
+copyright (c) 2024 sctanf and SlimeVR Contributors, licensed under the MIT License or the
+Apache License 2.0. The licence texts of the components in the built images are in fw/licenses/.
