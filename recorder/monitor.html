@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mopuc monitor</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1c1a; --muted: #6f6b64; --line: #dedad2;
+    --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b; --idle: #9a968e; --accent: #2456c9; --rec: #d0312d;
+    --face: #d9d5cc; --face2: #bfbab0; --face3: #a9a499;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151618; --panel: #1f2124; --ink: #ecebe8; --muted: #9b9a96; --line: #33363a;
+      --ok: #45c07a; --warn: #e0a84a; --bad: #ef6a5b; --idle: #6c6f74; --accent: #7fa4ff; --rec: #ff5a52;
+      --face: #4a4e55; --face2: #3a3e44; --face3: #2e3136;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
+           display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 20px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  .rx { color: var(--muted); font-size: 13px; }
+  .rx b { font-weight: 600; }
+  .rx.ok b { color: var(--ok); } .rx.bad b { color: var(--bad); }
+  .counts { color: var(--muted); font-size: 13px; }
+  .recbar { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  input[type=text] { font: inherit; padding: 7px 10px; width: 190px; border: 1px solid var(--line); border-radius: 6px;
+                     background: var(--bg); color: var(--ink); }
+  button { font: inherit; font-weight: 600; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--rec);
+           background: var(--rec); color: #fff; cursor: pointer; }
+  button.stop { background: var(--panel); color: var(--rec); }
+  button:disabled { opacity: .45; cursor: default; }
+  .clock { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 64px; }
+  .clock.on { color: var(--rec); }
+  main { padding: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 14px; }
+  .puc { background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--idle); border-radius: 8px;
+         padding: 12px 14px 12px; }
+  .puc.live { border-left-color: var(--ok); } .puc.weak { border-left-color: var(--warn); }
+  .puc.silent { border-left-color: var(--bad); }
+  .puc.silent canvas, .puc.never canvas, .puc.asleep canvas { opacity: .3; }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .name { font-size: 20px; font-weight: 700; }
+  .st { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--idle); }
+  .live .st { color: var(--ok); } .weak .st { color: var(--warn); } .silent .st { color: var(--bad); }
+  canvas { display: block; width: 100%; height: 120px; margin: 4px 0 6px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  dd.warn { color: var(--warn); font-weight: 600; } dd.bad { color: var(--bad); font-weight: 600; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  section.last { margin-top: 26px; }
+  section.last h2 { font-size: 15px; margin: 0 0 4px; }
+  section.last p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 14px 5px 0; text-align: right; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+  .saved { display: inline-block; margin: 0 0 10px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--ok); color: var(--ok); font-weight: 600; }
+  .saved.bad { border-color: var(--bad); color: var(--bad); }
+  #takelist td.okay { color: var(--ok); font-weight: 600; } #takelist td.bad { color: var(--bad); font-weight: 600; } #takelist td.live { color: var(--rec); font-weight: 600; }
+  #takelist tr.new td { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+  .tablewrap { overflow-x: auto; }
+  select { font: inherit; font-size: 13px; max-width: 130px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px;
+           background: var(--bg); color: var(--ink); }
+  section.skel { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-start; background: var(--panel);
+                 border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 18px; }
+  section.skel canvas { width: 380px; max-width: 100%; height: 440px; margin: 0; cursor: grab; touch-action: none; }
+  .skelside { flex: 1 1 320px; min-width: 280px; }
+  .skelside h2 { font-size: 15px; margin: 0 0 6px; }
+  .skelside p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .poses { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  button.pose { background: var(--panel); color: var(--ink); border-color: var(--line); font-weight: 600; padding: 6px 12px; }
+  button.pose.done { border-color: var(--ok); color: var(--ok); }
+  button.pose.counting { border-color: var(--accent); color: var(--accent); }
+  button.link { background: none; border: none; color: var(--muted); font-weight: 400; padding: 6px 4px; text-decoration: underline; }
+  #posehint { min-height: 2.8em; }
+  table.parts td, table.parts th { padding: 3px 12px 3px 0; }
+  table.parts td:nth-child(n+2), table.parts th:nth-child(n+2) { text-align: left; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--idle); }
+  .dot.ok { background: var(--accent); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>mopuc</h1>
+  <span class="rx" id="rx">receiver: <b>…</b></span>
+  <span class="counts" id="counts"></span>
+  <div class="recbar">
+    <input type="text" id="take" placeholder="take name, e.g. tinku_03" autocomplete="off">
+    <span class="clock" id="clock"></span>
+    <button id="rec">Record</button>
+  </div>
+</header>
+<main>
+  <section class="skel" id="skel">
+    <canvas id="body"></canvas>
+    <div class="skelside">
+      <h2>Suit</h2>
+      <p>Set each puc's body part in its tile below. Then click Calibrate, walk to your spot and follow the voice: it calls the four poses and captures each one, so you stay on the spot facing the same way throughout. The single-pose buttons capture 3 seconds after the click. Drag the figure to turn it; you start in front of the dancer, so the dancer's left is on your right.</p>
+      <div class="poses">
+        <button id="runall">Calibrate: all four poses</button>
+        <button class="pose" data-pose="stand">1 Stand</button>
+        <button class="pose" data-pose="tpose">2 T-pose</button>
+        <button class="pose" data-pose="ski">3 Ski</button>
+        <button class="pose" data-pose="toes">4 Toes</button>
+        <button class="link" data-pose="clear">clear</button>
+      </div>
+      <p id="posehint"></p>
+      <div class="tablewrap"><table class="parts" id="parts"></table></div>
+    </div>
+  </section>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">Waiting for pucs…</div>
+  <section class="last" id="onboard" hidden>
+    <h2>On-board logs</h2>
+    <p id="obstate"></p>
+    <p><button id="obdownload">Download into the last take</button> <button class="link" id="oberase">clear the pucs' logs</button></p>
+    <p id="obresult"></p>
+  </section>
+  <section class="last" id="last" hidden></section>
+  <section class="last" id="takes">
+    <h2>Takes</h2>
+    <p><span id="takesdir"></span> <button class="link" id="openall">open folder</button></p>
+    <div class="tablewrap"><table id="takelist"></table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tiles = {};
+let recording = false, failed = 0;
+let pageError = '';                 // shown in the header until the page is reloaded
+
+// A puc at rest still reports in about once a second, so these ages mean radio silence, not stillness.
+// A puc left still goes to sleep after 5 to 15 s and wakes when moved: that shows as "asleep" (grey).
+// The puc reports its own countdown to sleep, so "asleep" is a puc whose countdown had nearly run out.
+// "Lost" (red) is a puc that went quiet without that: out of range, flat battery or a fault.
+const LIVE_S = 2.5, SILENT_S = 6;
+
+function tile(p) {
+  const el = document.createElement('div');
+  el.className = 'puc';
+  el.innerHTML = `<div class="top"><span class="name"></span><span class="st"></span></div><canvas></canvas>
+    <dl><dt>motion packets</dt><dd data-k="rate"></dd><dt>signal</dt><dd data-k="rssi"></dd>
+    <dt>radio loss</dt><dd data-k="loss"></dd><dt>battery</dt><dd data-k="batt"></dd>
+    <dt>temperature</dt><dd data-k="temp"></dd><dt>body part</dt><dd><select data-k="place"></select></dd></dl>`;
+  $('grid').appendChild(el);
+  const f = {};
+  el.querySelectorAll('[data-k]').forEach(d => f[d.dataset.k] = d);
+  f.place.onchange = () => post('/placement', {name: f.place.dataset.name, place: f.place.value});
+  return {el, name: el.querySelector('.name'), st: el.querySelector('.st'), cv: el.querySelector('canvas'), f, q: null};
+}
+
+function set(dd, text, cls) { dd.textContent = text; dd.className = cls || ''; }
+
+function update(s) {
+  const rx = $('rx');
+  rx.className = 'rx ' + (!pageError && s.receiver.startsWith('connected') ? 'ok' : 'bad');
+  rx.innerHTML = 'receiver: <b></b>'; rx.querySelector('b').textContent = s.receiver + (pageError ? ' | ' + pageError : '');
+
+  let live = 0, silent = 0, asleep = 0;
+  for (const p of s.pucs) {
+    const t = tiles[p.id] || (tiles[p.id] = tile(p));
+    t.name.textContent = p.name;
+    let cls = 'never', st = 'not heard yet';
+    if (p.age !== null) {
+      if (p.age > SILENT_S && p.asleep) { cls = 'asleep'; st = 'asleep'; asleep++; }
+      else if (p.age > SILENT_S) { cls = 'silent'; st = 'lost ' + Math.round(p.age) + ' s'; silent++; }
+      else if (p.age > LIVE_S || (p.loss_pct !== null && p.loss_pct > 10)) { cls = 'weak'; st = 'weak'; live++; }
+      else { cls = 'live'; live++;
+             st = (p.still !== null && p.still < 0.4) ? 'moving'
+                : (p.sleep_ms != null && p.sleep_ms < 60000) ? 'sleeps in ' + Math.ceil(p.sleep_ms / 1000) + ' s' : 'at rest'; }
+    }
+    t.el.className = 'puc ' + cls; t.st.textContent = st;
+    set(t.f.rate, p.age === null ? '–' : p.rate + ' /s');
+    set(t.f.rssi, p.rssi == null ? '–' : p.rssi + ' dBm', p.rssi != null && p.rssi < -85 ? 'bad' : p.rssi != null && p.rssi < -75 ? 'warn' : '');
+    set(t.f.loss, p.loss_pct == null ? '–' : p.loss_pct.toFixed(1) + ' %', p.loss_pct > 10 ? 'bad' : p.loss_pct > 3 ? 'warn' : '');
+    const b = p.batt_pct == null ? null : p.batt_pct;
+    set(t.f.batt, b == null && p.batt_v == null ? '–' : (b == null ? '' : b + ' %  ') + (p.batt_v == null ? '' : p.batt_v.toFixed(2) + ' V'),
+        b != null && b < 15 ? 'bad' : b != null && b < 30 ? 'warn' : '');
+    set(t.f.temp, p.temp_c == null ? '–' : p.temp_c.toFixed(1) + ' °C');
+    t.q = p.q;
+    draw(t);
+    const sel = t.f.place; sel.dataset.name = p.name;
+    if (!sel.options.length) sel.innerHTML = '<option value="">not on the suit</option>' + s.places.map(x => `<option value="${x}">${PLACE_NAME[x] || x}</option>`).join('');
+    if (document.activeElement !== sel && sel.value !== (p.place || '')) sel.value = p.place || '';
+    p.cls = cls;
+  }
+  skeleton(s);
+  $('empty').hidden = s.pucs.length > 0;
+  $('counts').textContent = s.pucs.length ? `${live} of ${s.pucs.length} pucs live` + (asleep ? `, ${asleep} asleep` : '') + (silent ? `, ${silent} lost` : '') : '';
+
+  recording = !!s.recording;
+  const btn = $('rec');
+  const label = recording ? 'Stop' : 'Record';       // only touch the button when it changes: rewriting it 20 times a second can swallow a click
+  if (btn.textContent !== label) { btn.textContent = label; btn.className = recording ? 'stop' : ''; }
+  $('take').disabled = recording;
+  const c = $('clock'); c.className = 'clock' + (recording ? ' on' : '');
+  c.textContent = recording ? clock(s.recording.elapsed) : '';
+  last(s.last); takes(s); onboard(s);
+}
+
+function clock(t) { const m = Math.floor(t / 60), x = Math.floor(t % 60); return m + ':' + String(x).padStart(2, '0'); }
+
+let lastKey = '';
+function last(s) {
+  const el = $('last');
+  if (!s) { el.hidden = true; lastKey = ''; return; }
+  if (s.folder === lastKey) return;
+  lastKey = s.folder; el.hidden = false;
+  const rows = Object.entries(s.pucs).map(([n, p]) => {
+    const tot = p.receiver_lost + p.receiver_received;
+    return `<tr><td>${n}</td><td>${p.packets}</td><td>${p.rate_hz}</td><td>${p.max_gap_ms}</td><td>${p.gaps}</td>
+      <td>${tot ? (100 * p.receiver_lost / tot).toFixed(1) + ' %' : '–'}</td></tr>`;
+  }).join('');
+  const n = Object.keys(s.pucs).length;
+  el.innerHTML = `<div class="saved ${rows ? '' : 'bad'}">${rows ? 'Saved ✓' : 'Saved, but empty'} · ${clock(s.duration_s)} · ${n} puc${n === 1 ? '' : 's'}
+    · <button class="link" data-reveal="${esc(s.folder.split('/').pop())}">show in Finder</button></div><h2>Last take: ${clock(s.duration_s)}</h2><p></p>` + (rows
+    ? `<div class="tablewrap"><table><tr><th>puc</th><th>motion packets</th><th>per second</th><th>longest gap, ms</th>
+       <th>gaps over ${s.gap_threshold_s * 1000} ms</th><th>radio loss</th></tr>${rows}</table></div>`
+    : `<p>No motion packets were recorded. Pucs send none while at rest.</p>`);
+  el.querySelector('p').textContent = 'recorder/' + s.folder;
+}
+
+// --- the pucs' on-board logs ---------------------------------------------------------------------------
+// A puc with the logging firmware keeps its own complete copy of a take, started and stopped with Record.
+// After the take it is read back over the radio into the take's folder (onboard.csv), then cleared.
+function onboard(s) {
+  const el = $('onboard'), have = s.pucs.filter(p => p.log);
+  el.hidden = !have.length;
+  if (!have.length) return;
+  const rec = have.filter(p => p.log.state === 'recording').length, erasing = have.filter(p => p.log.state === 'erasing').length;
+  const fullest = Math.max(...have.map(p => p.log.pages_total ? p.log.pages_used / p.log.pages_total : 0));
+  const stored = have.filter(p => p.log.pages_used > 0).length, full = have.filter(p => p.log.full).map(p => p.name);
+  let text = have.length + ' of ' + s.pucs.filter(p => p.age !== null).length + ' pucs can log on board. ';
+  text += rec ? rec + ' recording now. ' : erasing ? 'Clearing ' + erasing + '… ' : stored ? stored + ' holding data, fullest ' + Math.round(100 * fullest) + ' % full. ' : 'All empty. ';
+  if (full.length) text += 'FULL: ' + full.join(', ') + '. ';
+  if (s.log.unmet.length) text += 'No answer to the last command from: ' + s.log.unmet.join(', ') + '. ';
+  $('obstate').textContent = text;
+  const dl = s.log.download, running = dl && !dl.done;
+  $('obdownload').disabled = !!s.recording || running || !s.last || !stored || !!rec;
+  $('oberase').disabled = !!s.recording || running || !!erasing;
+  $('obdownload').textContent = running ? 'Downloading… ' + Math.round(100 * dl.progress) + ' %' : 'Download into the last take';
+  let res = '';
+  if (dl && dl.done && dl.summary) {
+    const rows = Object.values(dl.summary.pucs), n = rows.reduce((a, r) => a + (r.samples || 0), 0);
+    const bad = rows.filter(r => r.error || r.pages_missing).map(r => r.puc + ' (' + (r.error || r.pages_missing + ' pages missing') + ')');
+    const untimed = rows.filter(r => r.samples && r.offset_ms == null).map(r => r.puc);
+    res = (bad.length ? 'Downloaded with problems' : 'Downloaded ✓') + ': ' + n + ' samples from ' + rows.length + ' pucs in ' + dl.summary.seconds + ' s, in recorder/' + dl.folder + '/onboard.csv. ';
+    if (bad.length) res += 'Problems: ' + bad.join(', ') + '. ';
+    if (untimed.length) res += 'Could not be placed on the take\'s clock: ' + untimed.join(', ') + '. ';
+  }
+  $('obresult').textContent = res;
+}
+$('obdownload').addEventListener('click', () => post('/log/download', {}));
+$('oberase').addEventListener('click', () => { if (confirm('Clear the on-board logs of every puc? Anything not downloaded is lost.')) post('/log/erase', {}); });
+
+// --- the takes on disk ---------------------------------------------------------------------------------
+function size(n) { return n == null ? '' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB'; }
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
+let takesKey = '';
+function takes(s) {
+  const rows = s.takes || [], newest = s.last && s.last.folder.split('/').pop();
+  const key = JSON.stringify([rows.map(r => [r.folder, r.saved, r.recording, r.bytes]), newest]);
+  if (key === takesKey) return;
+  takesKey = key;
+  $('takesdir').textContent = rows.length + ' take' + (rows.length === 1 ? '' : 's') + ' in ' + s.takes_dir;
+  $('takelist').innerHTML = '<tr><th>when</th><th>name</th><th>length</th><th>pucs</th><th>size</th><th>status</th><th></th></tr>' + rows.map(r =>
+    `<tr class="${r.folder === newest ? 'new' : ''}"><td>${esc(r.when.replace('_', ' ').replace(/(\d\d)-(\d\d)-(\d\d)$/, '$1:$2:$3'))}</td><td>${esc(r.name || '(no name)')}</td>
+      <td>${r.duration_s != null ? clock(r.duration_s) : ''}</td><td>${r.pucs != null ? r.pucs : ''}</td><td>${size(r.bytes)}</td>
+      ${r.recording ? '<td class="live">recording…</td>' : r.saved && r.packets ? '<td class="okay">saved ✓</td>' : r.saved ? '<td class="bad">saved, but no motion data</td>' : '<td class="bad">incomplete (cut off)</td>'}
+      <td><button class="link" data-reveal="${esc(r.folder)}">show in Finder</button></td></tr>`).join('');
+}
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest && e.target.closest('[data-reveal], #openall');
+  if (b && e.button === 0) post('/reveal', {folder: b.dataset.reveal || ''});
+});
+
+// --- puc drawn as a box turned by its orientation ---------------------------------------------------
+const HX = 1.0, HY = 1.08, HZ = 0.26;                       // half sizes, in the case's 36 x 39 x 9 mm proportions
+const V = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(v => [v[0]*HX, v[1]*HY, v[2]*HZ]);
+const F = [[4,5,6,7,'top'],[3,2,1,0,'bot'],[0,1,5,4,'s'],[2,3,7,6,'s'],[1,2,6,5,'s2'],[3,0,4,7,'s2']];
+function rot(q, v) {                                        // rotate v by quaternion q = [w, x, y, z]
+  const [w, x, y, z] = q, [a, b, c] = v;
+  const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
+  return [a + w * tx + (y * tz - z * ty), b + w * ty + (z * tx - x * tz), c + w * tz + (x * ty - y * tx)];
+}
+const VIEW = (() => { const a = -0.5, h = Math.sin(a / 2); return [Math.cos(a / 2), h, 0, 0]; })();   // look down a little
+function draw(t) {
+  const cv = t.cv, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const q = t.q || [1, 0, 0, 0], sc = Math.min(w, h) * 0.36;
+  // sensor frame is z up; screen is x right, y down, with z toward the viewer
+  const P = V.map(v => { const r = rot(VIEW, (([x, y, z]) => [x, z, -y])(rot(q, v))); return [w / 2 + r[0] * sc, h / 2 - r[1] * sc, r[2]]; });
+  const faces = F.map(f => ({f, z: (P[f[0]][2] + P[f[1]][2] + P[f[2]][2] + P[f[3]][2]) / 4})).sort((a, b) => a.z - b.z);
+  for (const {f} of faces) {
+    const [a, b, c] = [P[f[0]], P[f[1]], P[f[2]]];
+    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0) continue;   // facing away
+    g.beginPath(); g.moveTo(a[0], a[1]); for (let i = 1; i < 4; i++) g.lineTo(P[f[i]][0], P[f[i]][1]); g.closePath();
+    g.fillStyle = f[4] === 'top' ? col('--accent') : f[4] === 'bot' ? col('--face3') : f[4] === 's' ? col('--face') : col('--face2');
+    g.fill(); g.strokeStyle = col('--panel'); g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+  }
+}
+
+// --- the suit as a skeleton ----------------------------------------------------------------------------
+// Frames: the dancer's frame is X to the dancer's right, Y forward, Z up, fixed at the moment of the Stand pose.
+// A segment's rotation is the identity in the Stand pose (upright, arms hanging, palms to the thighs).
+// A puc has no compass, so each one has its own idea of north. The second pose turns each body part about a
+// known horizontal axis, and the axis the puc saw gives the angle between its north and the dancer's frame.
+const PLACE_NAME = {pelvis: 'hip (pelvis)', chest: 'ribcage (chest)', head: 'head',
+  upperarm_l: 'upper arm L', forearm_l: 'forearm L', hand_l: 'hand L', thigh_l: 'thigh L', shank_l: 'shin L', foot_l: 'foot L', clavicle_l: 'clavicle L',
+  upperarm_r: 'upper arm R', forearm_r: 'forearm R', hand_r: 'hand R', thigh_r: 'thigh R', shank_r: 'shin R', foot_r: 'foot R', clavicle_r: 'clavicle R'};
+// segment: [parent, origin point, {point: offset in the segment, metres}]. Measured on the sample dancer (skeleton/skeleton.py).
+const SEG = {
+  pelvis:     [null, 'pelvis', {hip_l: [-0.095, 0, -0.018], hip_r: [0.095, 0, -0.018]}],
+  chest:      ['pelvis', 'pelvis', {neck: [0, 0, 0.517], shoulder_l: [-0.149, -0.008, 0.455], shoulder_r: [0.149, -0.008, 0.455]}],
+  head:       ['chest', 'neck', {head: [0, 0, 0.205], nose: [0, 0.099, 0.101]}],
+  upperarm_l: ['chest', 'shoulder_l', {elbow_l: [0, 0, -0.228]}], forearm_l: ['upperarm_l', 'elbow_l', {wrist_l: [0, 0, -0.197]}],
+  hand_l:     ['forearm_l', 'wrist_l', {tip_l: [0, 0, -0.1], thumb_l: [0, 0.035, -0.05]}],
+  upperarm_r: ['chest', 'shoulder_r', {elbow_r: [0, 0, -0.228]}], forearm_r: ['upperarm_r', 'elbow_r', {wrist_r: [0, 0, -0.197]}],
+  hand_r:     ['forearm_r', 'wrist_r', {tip_r: [0, 0, -0.1], thumb_r: [0, 0.035, -0.05]}],
+  thigh_l:    ['pelvis', 'hip_l', {knee_l: [0, 0, -0.352]}], shank_l: ['thigh_l', 'knee_l', {ankle_l: [0, 0, -0.335]}],
+  foot_l:     ['shank_l', 'ankle_l', {heel_l: [-0.005, -0.032, -0.05], bigtoe_l: [0.017, 0.15, -0.05], smalltoe_l: [-0.028, 0.127, -0.05]}],
+  thigh_r:    ['pelvis', 'hip_r', {knee_r: [0, 0, -0.352]}], shank_r: ['thigh_r', 'knee_r', {ankle_r: [0, 0, -0.335]}],
+  foot_r:     ['shank_r', 'ankle_r', {heel_r: [0.005, -0.032, -0.05], bigtoe_r: [-0.017, 0.15, -0.05], smalltoe_r: [0.028, 0.127, -0.05]}],
+};
+const BONES = [   // [segment, point, point]
+  ['pelvis', 'hip_l', 'hip_r'], ['chest', 'pelvis', 'neck'], ['chest', 'shoulder_l', 'shoulder_r'], ['head', 'neck', 'head'], ['head', 'head', 'nose'],
+  ['upperarm_l', 'shoulder_l', 'elbow_l'], ['forearm_l', 'elbow_l', 'wrist_l'], ['hand_l', 'wrist_l', 'tip_l'], ['hand_l', 'wrist_l', 'thumb_l'],
+  ['upperarm_r', 'shoulder_r', 'elbow_r'], ['forearm_r', 'elbow_r', 'wrist_r'], ['hand_r', 'wrist_r', 'tip_r'], ['hand_r', 'wrist_r', 'thumb_r'],
+  ['thigh_l', 'hip_l', 'knee_l'], ['shank_l', 'knee_l', 'ankle_l'], ['foot_l', 'ankle_l', 'heel_l'], ['foot_l', 'heel_l', 'bigtoe_l'], ['foot_l', 'bigtoe_l', 'smalltoe_l'], ['foot_l', 'smalltoe_l', 'heel_l'],
+  ['thigh_r', 'hip_r', 'knee_r'], ['shank_r', 'knee_r', 'ankle_r'], ['foot_r', 'ankle_r', 'heel_r'], ['foot_r', 'heel_r', 'bigtoe_r'], ['foot_r', 'bigtoe_r', 'smalltoe_r'], ['foot_r', 'smalltoe_r', 'heel_r'],
+];
+// which pose gives each segment its heading, and the axis (in the dancer's frame) it turns about going from Stand into that pose
+const HEADING = {
+  upperarm_l: ['tpose', [0, 1, 0]], forearm_l: ['tpose', [0, 1, 0]], hand_l: ['tpose', [0, 1, 0]],
+  upperarm_r: ['tpose', [0, -1, 0]], forearm_r: ['tpose', [0, -1, 0]], hand_r: ['tpose', [0, -1, 0]],
+  pelvis: ['ski', [-1, 0, 0]], chest: ['ski', [-1, 0, 0]], head: ['ski', [-1, 0, 0]],
+  thigh_l: ['ski', [1, 0, 0]], thigh_r: ['ski', [1, 0, 0]], shank_l: ['ski', [-1, 0, 0]], shank_r: ['ski', [-1, 0, 0]],
+  foot_l: ['toes', [-1, 0, 0]], foot_r: ['toes', [-1, 0, 0]],
+};
+const POSE_HINT = {
+  stand: 'Stand: upright, feet under the hips pointing forward, arms hanging, palms against the thighs, looking straight ahead.',
+  tpose: 'T-pose: from Stand, lift both straight arms out to the sides to shoulder height, palms down. Do not turn the body.',
+  ski: 'Ski: from Stand, bend the knees deeply and push them forward over the toes, and lean the trunk forward with a straight back. The heels may lift.',
+  toes: 'Toes: from Stand, rise onto the balls of both feet, heels well off the floor.',
+};
+const POSES_ALL = ['stand', 'tpose', 'ski', 'toes'];
+const MIN_TURN = 12 * Math.PI / 180;      // a pose must turn the body part at least this much to give a heading (a shin turns under 20 in Ski)
+
+const qmul = (a, b) => [a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3], a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+                        a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1], a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]];
+const qconj = q => [q[0], -q[1], -q[2], -q[3]];
+const qz = a => [Math.cos(a / 2), 0, 0, Math.sin(a / 2)];
+
+// The heading of a puc's own frame against the dancer's, from the turn it saw between two poses. Returns {psi} or {why}.
+// Only the way the part leaned is used (where its upward axis went), so a twist about its own length on the way
+// into the pose (knees turning out in the Ski, palms turning in the T-pose) does not spoil the answer.
+function heading(seg, qA, qB) {
+  const v = rot(qmul(qB, qconj(qA)), [0, 0, 1]);
+  const angle = Math.acos(Math.max(-1, Math.min(1, v[2])));
+  if (angle < MIN_TURN) return {why: 'leaned only ' + Math.round(angle * 180 / Math.PI) + '° in the ' + HEADING[seg][0] + ' pose'};
+  const e = HEADING[seg][1];                       // turning about e leans the upward axis toward e x up = (e.y, -e.x)
+  return {psi: Math.atan2(v[1], v[0]) - Math.atan2(-e[0], e[1]), angle};
+}
+
+let viewYaw = 0.5, lastState = null;
+function skeleton(s) {
+  lastState = s;
+  const byPlace = {}; for (const p of s.pucs) if (p.place) byPlace[p.place] = p;
+  const poses = s.poses || {}, stand = poses.stand && poses.stand.q;
+  const Q = {}, info = {};
+  for (const seg in SEG) {
+    const p = byPlace[seg], parent = SEG[seg][0];
+    Q[seg] = parent ? Q[parent] : [1, 0, 0, 0];                    // with no puc, a part follows the part it hangs from
+    if (!p) { info[seg] = {state: 'none', text: 'no puc'}; continue; }
+    const lost = p.age === null || p.cls === 'silent' || p.cls === 'never';
+    if (!p.q) { info[seg] = {state: 'bad', puc: p.name, text: 'no data yet'}; continue; }
+    if (!stand || !stand[p.name]) { info[seg] = {state: 'warn', puc: p.name, text: 'needs the Stand pose'}; continue; }
+    const [pose] = HEADING[seg], second = poses[pose] && poses[pose].q && poses[pose].q[p.name];
+    const h = second ? heading(seg, stand[p.name], second) : {why: 'needs the ' + pose + ' pose'};
+    const psi = h.psi || 0;
+    Q[seg] = qmul(qz(-psi), qmul(qmul(p.q, qconj(stand[p.name])), qz(psi)));
+    info[seg] = lost ? {state: 'bad', puc: p.name, text: p.cls === 'never' ? 'not heard yet' : 'lost'}
+              : p.cls === 'asleep' ? {state: 'idle', puc: p.name, text: 'asleep'}
+              : h.why ? {state: 'warn', puc: p.name, text: h.why}
+              : {state: 'ok', puc: p.name, text: 'ok, leaned ' + Math.round(h.angle * 180 / Math.PI) + '°'};
+  }
+  // forward kinematics from the pelvis, then stand the figure on the floor
+  const P = {pelvis: [0, 0, 0]};
+  for (const seg in SEG) {
+    const [, origin, pts] = SEG[seg];
+    for (const k in pts) { const r = rot(Q[seg], pts[k]); P[k] = [P[origin][0] + r[0], P[origin][1] + r[1], P[origin][2] + r[2]]; }
+  }
+  let low = Infinity; for (const k in P) low = Math.min(low, P[k][2]);
+  for (const k in P) P[k][2] -= low;
+  drawBody(P, info);
+  parts(s, info, byPlace);
+  for (const b of document.querySelectorAll('button.pose')) {
+    const k = b.dataset.pose; if (counting !== k) b.className = 'pose' + (poses[k] ? ' done' : '');
+  }
+}
+
+function drawBody(P, info) {
+  const cv = $('body'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const c = Math.cos(viewYaw), sn = Math.sin(viewYaw), pitch = 0.22, cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const sc = (h - 90) / 1.95, cx = w / 2, floor = h - 64;
+  // the viewer stands in front of the dancer (the dancer's forward comes out of the screen), looking down a little
+  const pr = v => { const x = v[0] * c - v[1] * sn, y = v[0] * sn + v[1] * c;
+                    return [cx - x * sc, floor - (v[2] * cp - y * sp) * sc, y * cp + v[2] * sp]; };
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = col('--line'); g.lineWidth = 1.5; g.beginPath();                       // floor ring and the forward mark
+  for (let i = 0; i <= 48; i++) { const a = i / 48 * 2 * Math.PI, q = pr([0.6 * Math.cos(a), 0.6 * Math.sin(a), 0]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }
+  g.stroke();
+  const f0 = pr([0, 0.6, 0]), f1 = pr([0, 0.8, 0]); g.beginPath(); g.moveTo(f0[0], f0[1]); g.lineTo(f1[0], f1[1]); g.stroke();
+  g.fillStyle = col('--muted'); g.font = '11px -apple-system, sans-serif'; g.textAlign = 'center'; g.fillText('front', f1[0], f1[1] + 14);
+  const colour = {ok: col('--accent'), warn: col('--warn'), bad: col('--bad'), idle: col('--idle'), none: col('--face2')};
+  const lines = BONES.map(([seg, a, b]) => { const A = pr(P[a]), B = pr(P[b]); return {seg, A, B, z: (A[2] + B[2]) / 2}; }).sort((a, b) => a.z - b.z);
+  for (const l of lines) {
+    const st = info[l.seg].state;
+    g.strokeStyle = colour[st]; g.lineWidth = st === 'none' ? 3 : 6;
+    g.beginPath(); g.moveTo(l.A[0], l.A[1]); g.lineTo(l.B[0], l.B[1]); g.stroke();
+  }
+  const hd = pr(P.head); g.fillStyle = colour[info.head.state]; g.beginPath(); g.arc(hd[0], hd[1], 9, 0, 2 * Math.PI); g.fill();
+}
+(() => {   // drag to turn the figure
+  const cv = $('body'); let x0 = null;
+  cv.onpointerdown = e => { x0 = e.clientX; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (x0 !== null) { viewYaw += (e.clientX - x0) * 0.01; x0 = e.clientX; } };
+  cv.onpointerup = cv.onpointercancel = () => { x0 = null; };
+})();
+
+let partsKey = '';
+function parts(s, info, byPlace) {
+  const rows = Object.keys(SEG).map(seg => [seg, info[seg]]);
+  const spare = s.pucs.filter(p => !p.place).map(p => p.name), other = s.pucs.filter(p => p.place && !SEG[p.place]);
+  const key = JSON.stringify([rows, spare, other.map(p => [p.name, p.place])]);
+  if (key === partsKey) return; partsKey = key;
+  const dot = st => `<span class="dot ${st === 'none' ? '' : st}"></span>`;
+  $('parts').innerHTML = '<tr><th>body part</th><th>puc</th><th>state</th></tr>' +
+    rows.map(([seg, i]) => `<tr><td>${dot(i.state)}${PLACE_NAME[seg]}</td><td>${i.puc || '–'}</td><td>${i.text}</td></tr>`).join('') +
+    other.map(p => `<tr><td>${dot('idle')}${PLACE_NAME[p.place] || p.place}</td><td>${p.name}</td><td>worn, not drawn</td></tr>`).join('') +
+    (spare.length ? `<tr><td colspan="3">not on the suit: ${spare.join(', ')}</td></tr>` : '');
+}
+
+let counting = null;
+for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => {
+  const k = b.dataset.pose;
+  if (k === 'clear') { post('/pose', {pose: 'clear'}); $('posehint').textContent = ''; return; }
+  if (counting) return;
+  counting = k; b.className = 'pose counting';
+  let n = 3; const label = b.textContent;
+  const tick = () => {
+    if (n > 0) { $('posehint').textContent = POSE_HINT[k] + ' Hold still: capturing in ' + n + '…'; b.textContent = label + ' · ' + n; n--; setTimeout(tick, 1000); return; }
+    b.textContent = label; counting = null;
+    post('/pose', {pose: k}).then(() => { $('posehint').textContent = 'Captured ' + label.slice(2) + '. ' + (k === 'stand' ? 'Now the other three, each starting from Stand.' : ''); });
+  };
+  tick();
+};
+
+// The four poses in one go, called out loud, so the dancer never leaves the spot or turns between them.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let audio = null;
+function beep(freq, ms) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq; g.gain.value = 0.25; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch (e) {}
+}
+function say(text) {
+  $('posehint').textContent = text;
+  try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch (e) {}
+}
+const SEQUENCE = [   // [pose, what the voice says, seconds to get into it before the capture]
+  ['stand', 'Go to your spot. Stand upright, feet forward, arms hanging, palms on your thighs.', 10],
+  ['tpose', 'T pose. Arms straight out to the sides, palms down.', 6],
+  ['ski', 'Ski. Bend your knees deeply, knees forward over your toes, lean your trunk forward.', 7],
+  ['toes', 'Stand up straight, then rise onto your toes and hold.', 7],
+];
+$('runall').onclick = async () => {
+  if (counting) return;
+  const btn = $('runall'); btn.disabled = true; counting = 'all';
+  try {
+    for (const [pose, text, wait] of SEQUENCE) {
+      say(text);
+      await sleep((wait - 2) * 1000);
+      beep(660, 120); await sleep(1000); beep(660, 120); await sleep(1000);     // two short beeps: hold still
+      await post('/pose', {pose});
+      beep(990, 350);                                                          // long high beep: captured
+      await sleep(900);
+    }
+    const s = await (await fetch('/state')).json();                            // any puc on the suit that gave no orientation?
+    const bad = s.pucs.filter(p => p.place && POSES_ALL.some(k => !(s.poses[k] && s.poses[k].q && s.poses[k].q[p.name])));
+    if (bad.length) {
+      const what = bad.map(p => (PLACE_NAME[p.place] || p.place) + ', ' + p.name.replace('puc', 'puck ')).join('; ');
+      $('posehint').textContent = 'NOT calibrated, no orientation data from: ' + what + '. Shake it awake, check its tile shows it streaming, and run the poses again.';
+      beep(220, 600); say('Problem. No data from ' + what + '. Calibrate again.');
+    } else say('Done. Relax.');
+  } finally { counting = null; btn.disabled = false; }
+};
+
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  update(await r.json());
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/state'); update(await r.json()); failed = 0;
+  } catch (e) {
+    if (++failed > 5) { const rx = $('rx'); rx.className = 'rx bad'; rx.innerHTML = 'monitor program: <b>not running</b>'; }
+  }
+  setTimeout(poll, 50);
+}
+// Record/Stop. Fires on the press itself (not only on a completed click, which Safari was dropping) and on the keyboard;
+// any failure is shown in the header instead of being swallowed.
+let recBusy = false, recAt = 0;
+async function toggleRecord(e) {
+  if (e && e.type === 'click' && performance.now() - recAt < 800) return;      // the press already handled this click
+  if (recBusy) return;
+  recBusy = true; recAt = performance.now();
+  const btn = $('rec'); btn.disabled = true;
+  try {
+    const r = await fetch(recording ? '/record/stop' : '/record/start',
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: $('take').value})});
+    if (!r.ok) throw new Error('monitor answered ' + r.status);
+    update(await r.json());
+  } catch (err) { showError('Record button failed: ' + err); }
+  finally { btn.disabled = false; recBusy = false; }
+}
+function showError(text) { pageError = text; console.error(text); }
+window.addEventListener('error', e => showError('page error: ' + e.message + ' (line ' + e.lineno + ')'));
+window.addEventListener('unhandledrejection', e => showError('page error: ' + e.reason));
+$('rec').addEventListener('pointerdown', e => { if (e.button === 0) toggleRecord(e); });
+$('rec').addEventListener('click', toggleRecord);
+poll();
+</script>
+</body>
+</html>

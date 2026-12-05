@@ -1,0 +1,17 @@
+{
+ "puc01": "pelvis",
+ "puc02": "chest",
+ "puc03": "upperarm_l",
+ "puc04": "forearm_l",
+ "puc05": "hand_l",
+ "puc06": "upperarm_r",
+ "puc07": "forearm_r",
+ "puc08": "hand_r",
+ "puc09": "thigh_l",
+ "puc10": "shank_l",
+ "puc11": "foot_l",
+ "puc12": "thigh_r",
+ "puc13": "shank_r",
+ "puc14": "foot_r",
+ "puc15": "head"
+}

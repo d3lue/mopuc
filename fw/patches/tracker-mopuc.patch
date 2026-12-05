@@ -1,0 +1,1615 @@
+diff --git a/src/connection/connection.c b/src/connection/connection.c
+index 5a41775..ae66e0c 100644
+--- a/src/connection/connection.c
++++ b/src/connection/connection.c
+@@ -28,6 +28,7 @@
+ #include "hid.h"
+ #include "system/battery_tracker.h"
+ #include "system/clocks.h"
++#include "system/flashlog.h"
+ 
+ #include <zephyr/kernel.h>
+ #include <zephyr/sys/crc.h>
+@@ -91,6 +92,7 @@ void connection_update_sensor_data(float *q, float *a, int64_t data_time)
+ 	memcpy(sensor_q, q, sizeof(sensor_q));
+ 	memcpy(sensor_a, a, sizeof(sensor_a));
+ 	quat_update_time = k_uptime_get();
++	flashlog_sample(q, a); // mopuc: on-board log of the take
+ }
+ 
+ static int64_t mag_update_time = 0;
+@@ -474,6 +476,11 @@ void connection_hello(uint8_t * data, uint8_t length) {
+ }
+ 
+ void connection_packet_received(uint8_t * data, uint8_t length) {
++	if(length > 3 && data[1] == FLASHLOG_PACKET_COMMAND) { // mopuc: on-board log, driven by the recorder
++		if(data[2] == tracker_id || data[2] == 255)
++			flashlog_radio_command(&data[3], length - 3);
++		return;
++	}
+ 	if(tracker_id != data[2]) {
+ 		LOG_WRN("Received packet for wrong tracker id: %d != %d", data[2], tracker_id);
+ 		return;
+@@ -499,6 +506,19 @@ static int64_t last_status2_time = 0;
+ 
+ bool connection_process(void)
+ {
++	// mopuc: the on-board log's packets (status, and the take being read back) go ahead of motion, which
++	// would only repeat what the log already holds. Status still gets its turn every two seconds.
++	if (k_uptime_get() - last_status_time <= 2000)
++	{
++		static uint8_t log_packet[32];
++		int log_length = flashlog_radio_next(tracker_id, log_packet);
++		if (log_length)
++		{
++			log_packet[0] = packet_sequence++;
++			esb_write(log_packet, packet_sequence - 1, log_length);
++			return true;
++		}
++	}
+ 	bool packet_written = false;
+ 	// Have packets in buffer, send them first
+ 	if(k_msgq_num_used_get(&send_packets) > 0) {
+diff --git a/src/connection/esb.c b/src/connection/esb.c
+index 6edda26..ca7c7bf 100644
+--- a/src/connection/esb.c
++++ b/src/connection/esb.c
+@@ -428,15 +428,44 @@ int esb_get_frequency(void) {
+ 	return 2400UL + channel; // MHz
+ }
+ 
++// mopuc: erasing a flash page stops the processor for about 85 ms. If that lands in the middle of a
++// transmission the radio driver is left busy for good ("Can't start TX: -16" on every packet). So the
++// on-board log holds transmissions off around each erase: nothing is sent while the hold is on.
++static volatile bool esb_tx_hold;
++
++void esb_hold_tx(bool hold)
++{
++	esb_tx_hold = hold;
++}
++
++// mopuc: and should the radio driver ever refuse to transmit for a whole second, whatever the cause,
++// go back to looking for the receiver, which sets the radio up afresh, rather than stay silent.
++#define ESB_TX_STUCK_PACKETS 100
++static int esb_tx_refused;
++
++static void esb_tx_failed(const char *what, int ret)
++{
++	if (esb_tx_refused % ESB_TX_STUCK_PACKETS == 0)
++		LOG_ERR("%s: %d", what, ret);
++	if (++esb_tx_refused >= ESB_TX_STUCK_PACKETS && esb_get_tracker_state() == CONNECTED)
++	{
++		LOG_ERR("Radio refused %d packets in a row, reconnecting", esb_tx_refused);
++		esb_tx_refused = 0;
++		esb_set_tracker_state(CONNECTION_ERROR);
++	}
++}
++
+ void esb_write_current() {
+ 	clocks_start();
+ 	// Wait for our window to broadcast
+ 	while(!esb_skip_tdma && !tdma_is_our_window())
+ 		k_sleep(K_TICKS(1)); // Spin wait?
++	if (esb_tx_hold)
++		return;
+ 	esb_flush_tx(); // this will clear all transmissions even if they did not complete
+ 	int ret = esb_write_payload(&tx_payload); // Add transmission to queue
+ 	if(ret != 0) {
+-		LOG_ERR("Can't write payload: %d", ret);
++		esb_tx_failed("Can't write payload", ret);
+ 		return;
+ 	}
+ 	tdma_tx_started();
+@@ -448,9 +477,10 @@ void esb_write_current() {
+ #endif
+ 	ret = esb_start_tx();
+ 	if(ret != 0) {
+-		LOG_ERR("Can't start TX: %d", ret);
++		esb_tx_failed("Can't start TX", ret);
+ 		return;
+ 	}
++	esb_tx_refused = 0;
+ }
+ 
+ void esb_write(uint8_t *data, uint8_t packet_sequnce, uint8_t data_length)
+diff --git a/src/connection/esb.h b/src/connection/esb.h
+index 2db415f..2858028 100644
+--- a/src/connection/esb.h
++++ b/src/connection/esb.h
+@@ -72,6 +72,7 @@
+ void event_handler(struct esb_evt const *event);
+ int esb_initialize(bool tx, bool advertize);
+ void esb_deinitialize(void);
++void esb_hold_tx(bool hold); // mopuc: send nothing while held (the on-board log erasing flash)
+ void fill_packets_stat(uint8_t *data);
+ 
+ void esb_set_addr_discovery(void);
+diff --git a/src/console.c b/src/console.c
+index 3c2df18..6f4ae60 100644
+--- a/src/console.c
++++ b/src/console.c
+@@ -1,8 +1,11 @@
+ #include "globals.h"
+ #include "system/system.h"
+ #include "system/battery_tracker.h"
++#include "system/watchdog.h"
++#include "system/flashlog.h"
+ #include "sensor/sensor.h"
+ #include "sensor/calibration.h"
++#include "sensor/interface.h"
+ #include "connection/esb.h"
+ #include "build_defines.h"
+ #include "parse_args.h"
+@@ -169,6 +172,15 @@ static void print_connection(void)
+ 	printk(paired ? "Receiver address: %012llX\n" : "Receiver address: None\n", (*(uint64_t *)&retained->paired_addr[0] >> 16) & 0xFFFFFFFFFFFF);
+ 	printk("Channel frequency: %d\n", esb_get_frequency());
+ 	printk("Device status: %d, ESB state: %d\n", get_status(SYS_STATUS_ALL), esb_get_tracker_state());
++	printk("Reset reason: 0x%08X\n", (unsigned)watchdog_reset_reason()); // mopuc: 0 power-on/brownout, 1 pin, 2 watchdog, 4 software, 8 lock-up, 0x10000 wake from off
++	uint8_t six_sides, six_starts;
++	sensor_armed_6_side_progress(&six_sides, &six_starts);
++	printk("Armed six-side progress: %d sides recorded, %d starts\n", six_sides, six_starts);
++	printk("Armed six-side: %d\n", sensor_armed_6_side_result()); // mopuc: 0 never, 1 armed, 2 started on battery, 3 stored a new matrix, 4 returned without one
++	if (watchdog_caused_reset())
++		printk("Last reset: watchdog (the firmware had stopped responding)\n");
++	if (sensor_get_recovery_attempts())
++		printk("Sensor recovery: this boot followed %d reboot(s) to recover a sensor giving no samples\n", sensor_get_recovery_attempts());
+ }
+ 
+ static void print_battery(void)
+@@ -629,7 +641,10 @@ static void console_thread(void)
+ 		}
+ 		else if (strcmp(argv[0], command_6_side) == 0)
+ 		{
+-			sensor_request_calibration_6_side();
++			if (argc > 1 && strcmp(argv[1], "arm") == 0) // mopuc: run it on battery once the cable is out
++				sensor_arm_calibration_6_side();
++			else
++				sensor_request_calibration_6_side();
+ 		}
+ #if SENSOR_MAG_EXISTS
+ 		else if (strcmp(argv[0], command_mag) == 0)
+@@ -688,6 +703,110 @@ static void console_thread(void)
+ 		{
+ 			print_meow();
+ 		}
++		else if (strcmp(argv[0], "log") == 0) // mopuc: on-board motion log. log | log start [ms] | log stop | log erase | log page <n>
++		{
++			static uint8_t log_page[FLASHLOG_PAGE_SIZE];
++			if (argc > 2 && strcmp(argv[1], "page") == 0)
++			{
++				int n = atoi(argv[2]);
++				int len = flashlog_read_page(n, log_page);
++				while (log_data_pending())
++					k_msleep(1);
++				printk("LOGPAGE %d %d\n", n, len);
++				for (int off = 0; off < len; off += 96)
++				{
++					char b64[132];
++					size_t olen = 0;
++					base64_encode(b64, sizeof(b64), &olen, log_page + off, MIN(96, len - off));
++					b64[olen] = 0;
++					printk("LP %s\n", b64);
++					while (log_data_pending()) // printk goes through the log queue, which drops lines when it is full
++						k_msleep(1);
++				}
++				printk("LOGEND %d\n", n);
++			}
++			else
++			{
++				int wait_ms = 0;
++				if (argc > 1 && strcmp(argv[1], "start") == 0)
++					flashlog_request_start(argc > 2 ? atoi(argv[2]) : 0), wait_ms = 2000;
++				else if (argc > 1 && strcmp(argv[1], "stop") == 0)
++					flashlog_request_stop(), wait_ms = 5000;
++				else if (argc > 1 && strcmp(argv[1], "erase") == 0)
++					flashlog_request_erase(), wait_ms = 60000;
++				for (int t = 0; t < wait_ms && (t < 50 || flashlog_busy()); t += 10)
++					k_msleep(10);
++				struct flashlog_status st;
++				flashlog_get_status(&st);
++				printk("Log: state=%s region=0x%X-0x%X pages=%u/%u takes=%u take=%u records=%u interval_ms=%u dropped=%u errors=%u dirty=%u full=%d busy=%d\n",
++					st.state == FLASHLOG_RECORDING ? "recording" : st.state == FLASHLOG_ERASING ? "erasing" : "idle",
++					(unsigned)st.region_start, (unsigned)st.region_end, st.pages_used, st.pages_total, st.takes, st.take, (unsigned)st.records,
++					st.interval_ms, (unsigned)st.dropped_pages, (unsigned)st.write_errors, (unsigned)st.dirty_erases, st.full, flashlog_busy());
++			}
++		}
++		else if (strcmp(argv[0], "rate") == 0) // mopuc: compare the sensor's sample clock with the processor's clock, not listed in help
++		{
++			int secs = argc > 1 ? atoi(argv[1]) : 20;
++			uint32_t n0, n1; double s0, s1; float hz0, hz1;
++			sensor_rate_snapshot(&n0, &s0, &hz0);
++			int64_t t0 = k_uptime_ticks();
++			k_msleep(secs * 1000);
++			sensor_rate_snapshot(&n1, &s1, &hz1);
++			double el = (double)k_ticks_to_us_near64(k_uptime_ticks() - t0) / 1000000.0;
++#if defined(NRF_CLOCK)
++			uint32_t lf = NRF_CLOCK->LFCLKSTAT;
++			printk("Processor low-frequency clock: %s%s\n", (lf & 3) == 1 ? "32.768 kHz crystal" : (lf & 3) == 0 ? "internal RC" : "synthesized", (lf & 0x10000) ? "" : " (not running)");
++#endif
++			printk("Gyro samples: %u in %.3f s = %.3f Hz; firmware assumes %.3f Hz%s\n", n1 - n0, el, (double)(n1 - n0) / el, (double)hz1, hz0 != hz1 ? " (rate changed during the window: repeat)" : "");
++			printk("Sensor time / processor time: %.5f\n", (s1 - s0) / el);
++		}
++		else if (strcmp(argv[0], "sensdump") == 0) // mopuc: dump the sensor chip's registers and the pins that serve it, not listed in help
++		{
++			for (int pass = 0; pass < 2; pass++)
++			{
++				uint8_t r[0x40] = {0}, who = 0;
++				int err = 0;
++				for (int i = 0; i < 0x40; i += 8)
++					err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, i, &r[i], 8);
++				err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, 0x72, &who);
++				k_msleep(150);
++				printk("sensdump pass %d err %d who %02X\n", pass, err, who);
++				k_msleep(150);
++				for (int i = 0; i < 0x40; i += 16)
++				{
++					printk("  %02X:", i);
++					for (int j = 0; j < 16; j++)
++						printk(" %02X", r[i + j]);
++					printk("\n");
++					k_msleep(150); // let the console drain: a faulty sensor floods the log
++				}
++#if defined(NRF_P0) && defined(NRF_P1)
++				printk("  pins: INT P0.02 in=%u | CLK_EN P1.11 in=%u out=%u dir=%u | VCC P0.17 out=%u dir=%u | GND P0.20 out=%u dir=%u\n",
++					(NRF_P0->IN >> 2) & 1, (NRF_P1->IN >> 11) & 1, (NRF_P1->OUT >> 11) & 1, (NRF_P1->DIR >> 11) & 1,
++					(NRF_P0->OUT >> 17) & 1, (NRF_P0->DIR >> 17) & 1, (NRF_P0->OUT >> 20) & 1, (NRF_P0->DIR >> 20) & 1);
++				printk("  pin cfg: P0.02=%08X P1.11=%08X P0.17=%08X P0.20=%08X\n", NRF_P0->PIN_CNF[2], NRF_P1->PIN_CNF[11], NRF_P0->PIN_CNF[17], NRF_P0->PIN_CNF[20]);
++#endif
++				k_msleep(300);
++			}
++		}
++		else if (strcmp(argv[0], "sensorkill") == 0) // mopuc: sensor recovery test, not listed in help. Cuts the sensor's power.
++		{
++			printk("Cutting sensor power; the tracker should reboot and recover in a few seconds\n");
++			sensor_test_power_off();
++		}
++		else if (strcmp(argv[0], "hang") == 0) // mopuc: watchdog test, not listed in help. Locks up the firmware on purpose.
++		{
++			printk("Hanging on purpose; the watchdog should reset the tracker within 5 s\n");
++			k_msleep(100);
++			watchdog_reset_now();
++		}
++		else if (strcmp(argv[0], "spin") == 0) // mopuc: watchdog test, not listed in help. Starves lower threads, interrupts stay on.
++		{
++			printk("Spinning on purpose; the watchdog should reset the tracker within 5 s\n");
++			k_msleep(100);
++			while (1)
++				;
++		}
+ 		else if (strcmp(argv[0], command_led) == 0)
+ 		{
+ 			if (argc != 6)
+diff --git a/src/sensor/calibration.c b/src/sensor/calibration.c
+index e995df2..bc7317e 100644
+--- a/src/sensor/calibration.c
++++ b/src/sensor/calibration.c
+@@ -31,6 +31,8 @@
+ #include "imu/BMI270.h"
+ 
+ #include "calibration.h"
++#include "system/power.h"
++#include <nrf.h>
+ 
+ static uint8_t imu_id;
+ static uint8_t sensor_data[128]; // any use sensor data
+@@ -245,6 +247,128 @@ void sensor_request_calibration_6_side(void)
+ 		k_thread_resume(calibration_thread_id);
+ }
+ 
++// mopuc: "6-side arm". A puc that resets when its USB cable is disturbed cannot finish the six-side
++// calibration on the cable. Arming stores a flag and reboots; the calibration thread then waits for the
++// cable to be pulled (a reset in between does not lose the flag) and runs the six-side on battery.
++// The flag is cleared when the calibration returns, whether or not it produced a result.
++#define SIXSIDE_ARMED_ID 32
++#define SIXSIDE_RESULT_ID 33 // last armed run: 1 armed, 2 started on battery, 3 stored a new matrix, 4 returned without one
++static bool six_side_armed = false;
++
++static void six_side_note(uint8_t stage)
++{
++	sys_write(SIXSIDE_RESULT_ID, NULL, &stage, sizeof(stage));
++}
++
++// mopuc: an armed run keeps the sides it has recorded in flash, so a reset costs only the side in progress
++#define SIXSIDE_STATE_ID 34
++#define SIXSIDE_STATE_MAGIC 0x36534944UL
++static struct
++{
++	uint32_t magic;
++	uint8_t progress;
++	uint8_t sides;
++	uint8_t starts;
++	double norm_sum;
++	double sample_count;
++	double ata[100];
++} six_state;
++
++static void six_state_save(int sides)
++{
++	six_state.magic = SIXSIDE_STATE_MAGIC;
++	six_state.progress = magneto_progress;
++	six_state.sides = sides;
++	six_state.norm_sum = norm_sum;
++	six_state.sample_count = sample_count;
++	memcpy(six_state.ata, ata, sizeof(ata));
++	sys_write(SIXSIDE_STATE_ID, NULL, &six_state, sizeof(six_state));
++}
++
++static void six_state_clear(void)
++{
++	memset(&six_state, 0, sizeof(six_state));
++	sys_write(SIXSIDE_STATE_ID, NULL, &six_state, sizeof(six_state));
++}
++
++// returns the number of sides already recorded by an earlier, interrupted armed run
++static int six_state_resume(void)
++{
++	sys_read(SIXSIDE_STATE_ID, &six_state, sizeof(six_state));
++	if (six_state.magic != SIXSIDE_STATE_MAGIC || six_state.sides > 6)
++		memset(&six_state, 0, sizeof(six_state));
++	uint8_t starts = six_state.starts + 1;
++	if (six_state.sides)
++	{
++		magneto_progress = six_state.progress;
++		last_magneto_progress = six_state.progress;
++		norm_sum = six_state.norm_sum;
++		sample_count = six_state.sample_count;
++		memcpy(ata, six_state.ata, sizeof(ata));
++	}
++	int sides = six_state.sides;
++	six_state.starts = starts;
++	six_state_save(sides);
++	return sides;
++}
++
++void sensor_armed_6_side_progress(uint8_t *sides, uint8_t *starts)
++{
++	struct { uint32_t magic; uint8_t progress, sides, starts, pad; } head = {0}; // start of six_state; read apart from it, the calibration thread may be using it
++	sys_read(SIXSIDE_STATE_ID, &head, sizeof(head));
++	bool ok = head.magic == SIXSIDE_STATE_MAGIC;
++	*sides = ok ? head.sides : 0;
++	*starts = ok ? head.starts : 0;
++}
++
++uint8_t sensor_armed_6_side_result(void)
++{
++	uint8_t stage = 0;
++	sys_read(SIXSIDE_RESULT_ID, &stage, sizeof(stage));
++	return stage;
++}
++
++void sensor_arm_calibration_6_side(void)
++{
++	uint8_t armed = 1;
++	sys_write(SIXSIDE_ARMED_ID, NULL, &armed, sizeof(armed));
++	six_side_note(1);
++	six_state_clear();
++	printk("Six-side armed. Unplug the USB; the calibration starts 5 s after the cable is out.\n");
++	sys_request_system_reboot(false);
++}
++
++static void sensor_armed_6_side_wait(void)
++{
++	uint8_t armed = 0;
++	sys_read(SIXSIDE_ARMED_ID, &armed, sizeof(armed));
++	if (armed != 1)
++		return;
++	LOG_INF("Six-side calibration is armed, waiting for the USB cable to be removed");
++	set_status(SYS_STATUS_CALIBRATION_RUNNING, true); // keeps the puc from going to sleep at rest before the calibration starts
++#ifdef POWER_USBREGSTATUS_VBUSDETECT_Msk
++	set_led(SYS_LED_PATTERN_FLASH, SYS_LED_PRIORITY_SENSOR);
++	while (NRF_POWER->USBREGSTATUS & POWER_USBREGSTATUS_VBUSDETECT_Msk)
++		k_msleep(200);
++	set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_SENSOR);
++#endif
++	k_msleep(5000);
++	six_side_armed = true;
++	six_side_note(2);
++	sensor_calibration_request(2);
++}
++
++static void sensor_armed_6_side_done(void)
++{
++	if (!six_side_armed)
++		return;
++	uint8_t armed = 0;
++	sys_write(SIXSIDE_ARMED_ID, NULL, &armed, sizeof(armed));
++	six_side_armed = false;
++	if (sensor_armed_6_side_result() == 2)
++		six_side_note(4);
++}
++
+ void sensor_request_calibration_mag(void)
+ {
+ 	magneto_progress |= 1 << 7;
+@@ -450,6 +574,8 @@ static void sensor_calibrate_6_side(void)
+ 		sensor_fusion_invalidate(); // only invalidate fusion if calibration was successful
+ 	}
+ 	sys_write(MAIN_ACC_6_BIAS_ID, &retained->accBAinv, accBAinv, sizeof(accBAinv));
++	if (six_side_armed)
++		six_side_note(3); // mopuc
+ 
+ 	LOG_INF("Finished calibration");
+ 	set_led(SYS_LED_PATTERN_ONESHOT_COMPLETE, SYS_LED_PRIORITY_SENSOR);
+@@ -645,8 +771,10 @@ int sensor_6_sideBias(float a_inv[][3])
+ 
+ 	magneto_reset();
+ 	int c = 0;
++	if (six_side_armed) // mopuc: pick up the sides an interrupted armed run already recorded
++		c = six_state_resume();
+ 	printk("Starting accelerometer calibration.\n");
+-	while (1)
++	while (c < 6)
+ 	{
+ 		set_led(SYS_LED_PATTERN_LONG, SYS_LED_PRIORITY_SENSOR);
+ 		printk("Waiting for a resting state...\n");
+@@ -676,6 +804,8 @@ int sensor_6_sideBias(float a_inv[][3])
+ 
+ 			if (rest == 1)
+ 			{
++				uint8_t old_magneto_progress = magneto_progress; // mopuc: restored if this recording is spoiled
++				bool moved = false;
+ 				magneto_progress = new_magneto_progress;
+ 				printk("Rest detected, starting recording. Please do not move. %d\n", c);
+ 				set_led(SYS_LED_PATTERN_ON, SYS_LED_PRIORITY_SENSOR);
+@@ -688,7 +818,10 @@ int sensor_6_sideBias(float a_inv[][3])
+ 					if (sensor_wait_accel(rawData, K_MSEC(1000)))
+ 						return -2; // Timeout, magneto state not handled here
+ 					if (!v_epsilon(rawData, pre_acc, 0.1))
+-						return -1; // Motion detected
++					{
++						moved = true; // mopuc: motion spoils this side only, not the whole run
++						break;
++					}
+ 					magneto_sample(rawData[0], rawData[1], rawData[2], ata, &norm_sum, &sample_count);
+ 					if (k_uptime_get() - sampling_start_time >= i * 100)
+ 					{
+@@ -696,10 +829,23 @@ int sensor_6_sideBias(float a_inv[][3])
+ 						i++;
+ 					}
+ 				}
++				if (moved)
++				{
++					// mopuc: forget this side and wait for it (or another) to come to rest again
++					printk("\nMotion detected, this side was not counted. Rest it again.\n");
++					magneto_progress = old_magneto_progress;
++					last_magneto_progress = old_magneto_progress;
++					magneto_progress_time = k_uptime_get() + 1000;
++					resttime = 0;
++					set_led(SYS_LED_PATTERN_LONG, SYS_LED_PRIORITY_SENSOR);
++					continue;
++				}
+ 				set_led(SYS_LED_PATTERN_ONESHOT_PROGRESS, SYS_LED_PRIORITY_SENSOR);
+ 				printk("Recorded values!\n");
+ 				printk("%d side done\n", c);
+ 				c++;
++				if (six_side_armed)
++					six_state_save(c); // mopuc
+ 				break;
+ 			}
+ 			k_msleep(100);
+@@ -802,6 +948,8 @@ static void calibration_thread(void)
+ 	sensor_calibration_validate_6_side(NULL, true);
+ 	sensor_calibration_validate_mag(NULL, true);
+ 
++	sensor_armed_6_side_wait(); // mopuc
++
+ 	// requested calibrations run here
+ 	while (1)
+ 	{
+@@ -823,6 +971,7 @@ static void calibration_thread(void)
+ 				sensor_calibrate_6_side();
+ 			else
+ 				LOG_WRN("6 side calibration is disabled");
++			sensor_armed_6_side_done(); // mopuc
+ 			sensor_calibration_request(-1); // clear request
+ 			set_status(SYS_STATUS_CALIBRATION_RUNNING, false);
+ 			break;
+diff --git a/src/sensor/calibration.h b/src/sensor/calibration.h
+index a5c24c3..8cd9ade 100644
+--- a/src/sensor/calibration.h
++++ b/src/sensor/calibration.h
+@@ -43,6 +43,9 @@ void sensor_calibration_clear_mag(float m_inv[][3], bool write); // "request" ma
+ 
+ void sensor_request_calibration(void);
+ void sensor_request_calibration_6_side(void);
++void sensor_arm_calibration_6_side(void); // mopuc
++uint8_t sensor_armed_6_side_result(void); // mopuc
++void sensor_armed_6_side_progress(uint8_t *sides, uint8_t *starts); // mopuc
+ void sensor_request_calibration_mag(void);
+ 
+ #endif
+\ No newline at end of file
+diff --git a/src/sensor/imu/ICM45686.c b/src/sensor/imu/ICM45686.c
+index 1f79485..d26357a 100644
+--- a/src/sensor/imu/ICM45686.c
++++ b/src/sensor/imu/ICM45686.c
+@@ -92,7 +92,12 @@ void icm45_shutdown(void)
+ //	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
+ 	// Wait to finish reset
+ 	uint8_t rst_state;
++	int64_t rst_deadline = k_uptime_get() + 100; // mopuc: a chip that has stopped answering never reports the reset done
+ 	while(true) {
++		if (k_uptime_get() > rst_deadline) {
++			LOG_ERR("IMU did not confirm reset within 100ms");
++			break;
++		}
+ 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, &rst_state);
+ 		if (err) {
+ 			LOG_ERR("Communication error when reading reset state");
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 3a566e3..70e3ff8 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -188,9 +188,83 @@ int sensor_get_sensor_temperature(float *ptr)
+ 	return 0;
+ }
+ 
++/*
++ * mopuc addition: recover from a sensor that has stopped answering.
++ *
++ * The sensor is powered from a GPIO, so the firmware can switch it off and on. That is done when the
++ * sensor is not found at startup, and (through a reboot) when a sensor that was found stops giving
++ * samples. GPREGRET2 survives the reboot and counts the attempts, so a sensor that is really dead
++ * costs SENSOR_RECOVERY_MAX reboots and then the tracker stays up with the sensor error status.
++ */
++#define SENSOR_RECOVERY_MAX 3
++#define SENSOR_DEAD_LOOPS 50 // consecutive sensor loops with nothing in the FIFO, about 3 s
++
++static uint8_t sensor_recovery_boot_attempts; // attempts already made when this boot started
++
++// mopuc: sample-rate check. Counts gyroscope samples and the time the firmware credits them with,
++// so the "rate" console command can compare the sensor's clock with the processor's.
++static volatile uint32_t rate_gyro_samples;
++static volatile double rate_gyro_seconds;
++void sensor_rate_snapshot(uint32_t *samples, double *seconds, float *nominal_hz)
++{
++	*samples = rate_gyro_samples;
++	*seconds = rate_gyro_seconds;
++	*nominal_hz = gyro_actual_time > 0 ? 1.0f / gyro_actual_time : 0;
++}
++
++int sensor_get_recovery_attempts(void)
++{
++	return sensor_recovery_boot_attempts;
++}
++
++static void sensor_power_cycle(void)
++{
++#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), vcc_gpios) && defined(NRF_GPIO_PIN_MAP)
++	uint32_t pin = NRF_GPIO_PIN_MAP(DT_PROP(DT_GPIO_CTLR(DT_PATH(zephyr_user), vcc_gpios), port), DT_GPIO_PIN(DT_PATH(zephyr_user), vcc_gpios));
++	LOG_WRN("Power cycling the sensor");
++	// drive the supply low, not just disconnected, so the sensor really loses power
++	nrf_gpio_cfg(pin, NRF_GPIO_PIN_DIR_OUTPUT, NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_NOPULL, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
++	nrf_gpio_pin_clear(pin);
++	k_msleep(100);
++	nrf_gpio_cfg(pin, NRF_GPIO_PIN_DIR_OUTPUT, NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_NOPULL, NRF_GPIO_PIN_D0H1, NRF_GPIO_PIN_NOSENSE);
++	nrf_gpio_pin_set(pin);
++	k_msleep(20);
++#endif
++}
++
++void sensor_test_power_off(void) // console test command: cut the sensor's power to imitate a sensor that stops answering
++{
++#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), vcc_gpios) && defined(NRF_GPIO_PIN_MAP)
++	uint32_t pin = NRF_GPIO_PIN_MAP(DT_PROP(DT_GPIO_CTLR(DT_PATH(zephyr_user), vcc_gpios), port), DT_GPIO_PIN(DT_PATH(zephyr_user), vcc_gpios));
++	nrf_gpio_cfg(pin, NRF_GPIO_PIN_DIR_OUTPUT, NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_NOPULL, NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
++	nrf_gpio_pin_clear(pin);
++#endif
++}
++
++static void sensor_recover_by_reboot(void)
++{
++#if defined(NRF_POWER)
++	if (NRF_POWER->GPREGRET2 >= SENSOR_RECOVERY_MAX)
++	{
++		LOG_ERR("Sensor gives no samples and %d recovery attempts failed, giving up", SENSOR_RECOVERY_MAX);
++		return;
++	}
++	NRF_POWER->GPREGRET2 = NRF_POWER->GPREGRET2 + 1;
++	LOG_ERR("Sensor gives no samples, rebooting to recover (attempt %d of %d)", (int)NRF_POWER->GPREGRET2, SENSOR_RECOVERY_MAX);
++	sys_request_system_reboot(false);
++#endif
++}
++
+ void sensor_scan_thread(void)
+ {
+ 	int err;
++#if defined(NRF_POWER)
++	if (NRF_POWER->GPREGRET2) // rebooted to recover the sensor
++	{
++		sensor_recovery_boot_attempts = NRF_POWER->GPREGRET2;
++		sensor_power_cycle();
++	}
++#endif
+ 	sys_interface_resume(); // make sure interfaces are enabled
+ 	err = sensor_scan(); // IMUs discovery
+ 	if (err)
+@@ -203,11 +277,47 @@ void sensor_scan_thread(void)
+ 
+ 		err = sensor_scan(); // on POR, the sensor may not be ready yet
+ 	}
++	for (int attempt = 0; err && attempt < SENSOR_RECOVERY_MAX; attempt++) // mopuc: sensor not answering
++	{
++		sensor_power_cycle();
++		sensor_imu_dev.addr = 0x00;
++		err = sensor_scan();
++		if (!err)
++			LOG_WRN("Sensor found after power cycle %d", attempt + 1);
++	}
+ 	sys_interface_suspend();
+ //	if (err)
+ //		return err;
+ }
+ 
++/*
++ * mopuc addition: keep looking for a sensor that was not found.
++ *
++ * The attempts above all happen in the first second after startup. On 2026-12-02 puc05 and puc06 were
++ * found awake on battery with no sensor detected, hours after a wake up, and puc05's sensor answered at
++ * once when asked again with the "scan" console command. So when there is no sensor, ask again every
++ * SENSOR_RESCAN_S, in the same way that command does, for as long as the tracker is up.
++ */
++#define SENSOR_RESCAN_S 10
++
++static void sensor_rescan_thread(void)
++{
++	k_msleep(15000); // let the normal startup finish first
++	while (1)
++	{
++		if (sensor_imu_id < 0 && !sensor_sensor_scanning)
++		{
++			LOG_WRN("No sensor detected, scanning again");
++			sensor_request_scan(true);
++			if (sensor_imu_id >= 0)
++				LOG_WRN("Sensor found by the repeated scan");
++		}
++		k_msleep(SENSOR_RESCAN_S * 1000);
++	}
++}
++
++K_THREAD_DEFINE(sensor_rescan_thread_id, 1024, sensor_rescan_thread, NULL, NULL, NULL, SENSOR_REQUEST_SCAN_THREAD_PRIORITY, 0, 0);
++
+ int sensor_scan(void)
+ {
+ 	while (sensor_sensor_scanning)
+@@ -927,6 +1037,8 @@ void sensor_loop(void)
+ 				// TODO: split into separate functions
+ 				if (attrs & DATA_VALID_GYRO)
+ 				{
++					rate_gyro_samples++; // mopuc
++					rate_gyro_seconds += (double)gyro_actual_time;
+ #if DEBUG
+ 					if (valid_acquisition)
+ 						total_gyro_samples++;
+@@ -1054,7 +1166,10 @@ void sensor_loop(void)
+ 					LOG_WRN("No packets processed");
+ 				else
+ 					LOG_WRN("No packets in buffer");
+-				if (++packet_errors == 10)
++				++packet_errors;
++				if (packet_errors == SENSOR_DEAD_LOOPS && !packets)
++					sensor_recover_by_reboot(); // mopuc
++				if (packet_errors == 10)
+ 				{
+ 					LOG_ERR("Packet error threshold exceeded");
+ 					set_status(SYS_STATUS_SENSOR_ERROR, true);
+@@ -1068,6 +1183,10 @@ void sensor_loop(void)
+ 			else if (processed_packets == packets && packets > 0)
+ 			{
+ 				packet_errors = 0;
++#if defined(NRF_POWER)
++				if (NRF_POWER->GPREGRET2)
++					NRF_POWER->GPREGRET2 = 0; // mopuc: samples are flowing, recovery worked
++#endif
+ 			}
+ 
+ 			// Also check if expected number of timesteps when using FIFO threshold, if FIFO threshold is being used
+diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
+index 6937125..0a9521a 100644
+--- a/src/sensor/sensor.h
++++ b/src/sensor/sensor.h
+@@ -32,6 +32,9 @@ const char *sensor_get_sensor_fusion_name(void);
+ int sensor_get_sensor_temperature(float *);
+ 
+ int sensor_request_scan(bool force);
++void sensor_test_power_off(void); // mopuc: test only
++void sensor_rate_snapshot(uint32_t *samples, double *seconds, float *nominal_hz); // mopuc: sample-rate check
++int sensor_get_recovery_attempts(void); // mopuc: reboots made to recover a silent sensor before this boot
+ 
+ void sensor_scan_read(void);
+ void sensor_scan_write(void);
+diff --git a/src/system/flashlog.c b/src/system/flashlog.c
+new file mode 100644
+index 0000000..9bf5c58
+--- /dev/null
++++ b/src/system/flashlog.c
+@@ -0,0 +1,635 @@
++/*
++ * mopuc: on-board motion log.
++ *
++ * The radio loses packets when the dancer's body or the floor is in the way. This keeps a complete copy
++ * of the take on the tracker itself: every orientation the sensor loop produces (at most one per
++ * interval_ms) goes into a page in RAM, and each full page is written to the flash between the end of
++ * the firmware and the settings storage. The pages are read back afterwards over the USB console
++ * ("log page <n>") or the radio.
++ *
++ * Layout: the region is a row of 4096-byte pages, used in order from the first. A page is a 16-byte
++ * header followed by up to 255 16-byte records (flashlog.h). Several takes can sit one after another;
++ * "erase" clears them all. A page is written once, whole, and read back to check it.
++ *
++ * Timing: writing a word stops the processor for about 40 microseconds and a page is 1024 words, spread
++ * out by the scheduler because this thread has the lowest priority but the watchdog's. Erasing a page
++ * stops the processor for about 85 ms, which would cost the radio several slots, so pages are erased
++ * outside takes: "erase" does it, and "start" only erases a page if it finds one that is not blank.
++ *
++ * A record's time is the tracker's own uptime, so the samples of a take are evenly and exactly timed
++ * against each other. Lining the tracker's clock up with the recorder's is done afterwards from the
++ * samples that also arrived by radio, which carry the same numbers.
++ */
++#include "globals.h"
++#include "util.h"
++#include "thread_priority.h"
++#include "flashlog.h"
++#include "connection/esb.h"
++
++#include <zephyr/kernel.h>
++#include <zephyr/drivers/flash.h>
++#include <zephyr/sys/crc.h>
++#include <string.h>
++
++#if __has_include(<pm_config.h>)
++#include <pm_config.h>
++#endif
++
++LOG_MODULE_REGISTER(flashlog, LOG_LEVEL_INF);
++
++#if defined(PM_NVS_STORAGE_ADDRESS) && DT_HAS_CHOSEN(zephyr_flash_controller)
++#define FLASHLOG_EXISTS 1
++#else
++#define FLASHLOG_EXISTS 0
++#endif
++
++#if FLASHLOG_EXISTS
++
++#define DEFAULT_INTERVAL_MS 8 // the sensor gives a new orientation every 5 ms: this takes every second one, 100 a second
++#define MAX_PAGE_SPAN_MS 60000 // dt_ms is 16 bits: close a page before it spans more than this
++#define WRITE_CHUNK 512
++
++BUILD_ASSERT(sizeof(struct flashlog_record) == 16);
++BUILD_ASSERT(sizeof(struct flashlog_header) == 16);
++BUILD_ASSERT(sizeof(struct flashlog_header) + FLASHLOG_RECORDS_PER_PAGE * sizeof(struct flashlog_record) <= FLASHLOG_PAGE_SIZE);
++
++extern char _flash_used[];     // linker: size of the image
++extern char __rom_region_end[]; // linker: end of the image's flash region
++
++static const struct device *const flash_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_flash_controller));
++
++union page {
++	struct {
++		struct flashlog_header h;
++		struct flashlog_record r[FLASHLOG_RECORDS_PER_PAGE];
++	};
++	uint8_t raw[FLASHLOG_PAGE_SIZE];
++};
++
++static union page bufs[2] __aligned(4);
++static uint8_t verify_buf[WRITE_CHUNK];
++
++static K_MUTEX_DEFINE(lock);       // guards everything below
++static K_SEM_DEFINE(wake, 0, 1);
++
++static uint32_t region_start, region_end;
++static uint16_t pages_total;
++static uint16_t next_page;         // first page not yet written
++static uint16_t takes_stored, newest_take;
++static uint32_t take_records;
++
++static enum flashlog_state state = FLASHLOG_IDLE;
++static bool ready;                 // the region has been scanned
++static bool full;
++static uint16_t interval_ms = DEFAULT_INTERVAL_MS;
++static int cur;                    // buffer being filled
++static int pending = -1;           // buffer waiting to be written, or -1
++static uint16_t seq;               // page number within the take for the buffer being filled
++static int64_t page_base, last_sample;
++static uint32_t dropped_pages, write_errors, dirty_erases;
++
++static bool req_start, req_stop, req_erase;
++static uint16_t req_token, token;   // the recorder's name for the take being started / the newest take
++static bool working;               // the thread is carrying out a request
++static uint16_t req_interval;
++
++static inline uint32_t page_addr(uint16_t n)
++{
++	return region_start + (uint32_t)n * FLASHLOG_PAGE_SIZE;
++}
++
++static bool page_blank(uint16_t n)
++{
++	const uint32_t *p = (const uint32_t *)page_addr(n); // flash is memory mapped
++	for (int i = 0; i < FLASHLOG_PAGE_SIZE / 4; i++)
++		if (p[i] != 0xFFFFFFFFUL)
++			return false;
++	return true;
++}
++
++static uint16_t page_crc(const union page *p)
++{
++	uint16_t crc = crc16_ccitt(0xFFFF, p->raw, offsetof(struct flashlog_header, crc));
++	return crc16_ccitt(crc, (const uint8_t *)p->r, p->h.count * sizeof(struct flashlog_record));
++}
++
++static bool page_valid(const union page *p)
++{
++	return p->h.magic == FLASHLOG_MAGIC && p->h.version == FLASHLOG_VERSION && p->h.count >= 1
++		&& p->h.count <= FLASHLOG_RECORDS_PER_PAGE && p->h.crc == page_crc(p);
++}
++
++// Find what is already stored: pages are used in order, so the log ends at the first page with no header.
++static void scan(void)
++{
++	uint32_t image_end = MAX(CONFIG_FLASH_LOAD_OFFSET + (uint32_t)(uintptr_t)_flash_used, (uint32_t)(uintptr_t)__rom_region_end);
++	region_start = ROUND_UP(image_end, FLASHLOG_PAGE_SIZE) + FLASHLOG_PAGE_SIZE; // one spare page above the firmware
++	region_end = PM_NVS_STORAGE_ADDRESS;
++	pages_total = region_end > region_start ? (region_end - region_start) / FLASHLOG_PAGE_SIZE : 0;
++
++	next_page = 0;
++	takes_stored = 0;
++	newest_take = 0;
++	take_records = 0;
++	uint16_t last_take = 0;
++	for (uint16_t n = 0; n < pages_total; n++)
++	{
++		const union page *p = (const union page *)page_addr(n);
++		if (p->h.magic != FLASHLOG_MAGIC)
++			break;
++		next_page = n + 1;
++		if (!page_valid(p))
++			continue; // a page that was cut off mid-write still takes up its place
++		if (p->h.take != last_take || takes_stored == 0)
++		{
++			takes_stored++;
++			last_take = p->h.take;
++			take_records = 0;
++		}
++		newest_take = p->h.take;
++		take_records += p->h.count;
++	}
++	LOG_INF("Log region 0x%X-0x%X, %u pages, %u used, %u takes", region_start, region_end, pages_total, next_page, takes_stored);
++}
++
++static int erase_page(uint16_t n)
++{
++	esb_hold_tx(true); // the erase stops the processor for ~85 ms: no transmission may be under way (esb.c)
++	k_msleep(3);
++	int err = flash_erase(flash_dev, page_addr(n), FLASHLOG_PAGE_SIZE);
++	esb_hold_tx(false);
++	if (err)
++		LOG_ERR("Erase of page %u failed: %d", n, err);
++	return err;
++}
++
++// Write one buffered page to flash and check it. Called without the lock: only this thread touches a
++// pending buffer.
++static void write_page(union page *p, uint16_t n)
++{
++	if (!page_blank(n))
++	{
++		dirty_erases++;
++		if (erase_page(n))
++		{
++			write_errors++;
++			return;
++		}
++	}
++	size_t len = ROUND_UP(sizeof(struct flashlog_header) + p->h.count * sizeof(struct flashlog_record), 4);
++	bool ok = true;
++	for (size_t off = 0; off < len; off += WRITE_CHUNK)
++	{
++		size_t n_bytes = MIN(WRITE_CHUNK, len - off);
++		if (flash_write(flash_dev, page_addr(n) + off, p->raw + off, n_bytes)
++			|| flash_read(flash_dev, page_addr(n) + off, verify_buf, n_bytes)
++			|| memcmp(verify_buf, p->raw + off, n_bytes))
++			ok = false;
++		k_yield();
++	}
++	if (!ok)
++	{
++		write_errors++;
++		LOG_ERR("Page %u did not read back as written", n);
++	}
++}
++
++// Hand the buffer being filled to the writer and switch to the other one. Call with the lock held.
++static void submit_page(void)
++{
++	union page *p = &bufs[cur];
++	if (p->h.count == 0)
++		return;
++	if (pending >= 0 || next_page >= pages_total)
++	{
++		if (next_page >= pages_total)
++			full = true;
++		else
++			dropped_pages++;
++		p->h.count = 0;
++		return;
++	}
++	p->h.magic = FLASHLOG_MAGIC;
++	p->h.version = FLASHLOG_VERSION;
++	p->h.take = newest_take;
++	p->h.seq = seq++;
++	p->h.base_ms = (uint32_t)page_base;
++	p->h.crc = page_crc(p);
++	memset(p->raw + sizeof(struct flashlog_header) + p->h.count * sizeof(struct flashlog_record), 0xFF,
++		FLASHLOG_PAGE_SIZE - sizeof(struct flashlog_header) - p->h.count * sizeof(struct flashlog_record));
++	pending = cur;
++	cur ^= 1;
++	bufs[cur].h.count = 0;
++	k_sem_give(&wake);
++}
++
++void flashlog_sample(const float *q, const float *a)
++{
++	if (state != FLASHLOG_RECORDING) // unlocked read: a sample either side of start or stop does not matter
++		return;
++	int64_t now = k_uptime_get();
++	k_mutex_lock(&lock, K_FOREVER);
++	if (state == FLASHLOG_RECORDING && !full && now - last_sample >= interval_ms)
++	{
++		union page *p = &bufs[cur];
++		if (p->h.count && now - page_base > MAX_PAGE_SPAN_MS)
++		{
++			submit_page();
++			p = &bufs[cur];
++		}
++		if (p->h.count == 0)
++			page_base = now;
++		struct flashlog_record *r = &p->r[p->h.count];
++		r->dt_ms = (uint16_t)(now - page_base);
++		r->q[0] = TO_FIXED_15(q[1]);
++		r->q[1] = TO_FIXED_15(q[2]);
++		r->q[2] = TO_FIXED_15(q[3]);
++		r->q[3] = TO_FIXED_15(q[0]);
++		r->a[0] = TO_FIXED_7(a[0]);
++		r->a[1] = TO_FIXED_7(a[1]);
++		r->a[2] = TO_FIXED_7(a[2]);
++		last_sample = now;
++		take_records++;
++		if (++p->h.count == FLASHLOG_RECORDS_PER_PAGE)
++			submit_page();
++	}
++	k_mutex_unlock(&lock);
++}
++
++void flashlog_request_start(uint16_t ms)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	req_token = 0;
++	req_interval = ms;
++	req_start = true;
++	k_mutex_unlock(&lock);
++	k_sem_give(&wake);
++}
++
++void flashlog_request_stop(void)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	req_stop = true;
++	k_mutex_unlock(&lock);
++	k_sem_give(&wake);
++}
++
++void flashlog_request_erase(void)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	req_erase = true;
++	k_mutex_unlock(&lock);
++	k_sem_give(&wake);
++}
++
++bool flashlog_busy(void)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	bool busy = !ready || working || req_start || req_stop || req_erase || pending >= 0 || state == FLASHLOG_ERASING;
++	k_mutex_unlock(&lock);
++	return busy;
++}
++
++void flashlog_get_status(struct flashlog_status *s)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	s->state = state;
++	s->region_start = region_start;
++	s->region_end = region_end;
++	s->pages_total = pages_total;
++	s->pages_used = next_page;
++	s->takes = takes_stored;
++	s->take = newest_take;
++	s->records = take_records;
++	s->interval_ms = interval_ms;
++	s->dropped_pages = dropped_pages;
++	s->write_errors = write_errors;
++	s->dirty_erases = dirty_erases;
++	s->full = full;
++	k_mutex_unlock(&lock);
++}
++
++int flashlog_read_page(uint16_t n, uint8_t *buf)
++{
++	k_mutex_lock(&lock, K_FOREVER);
++	bool stored = ready && n < next_page;
++	k_mutex_unlock(&lock);
++	if (!stored)
++		return 0;
++	memcpy(buf, (const void *)page_addr(n), FLASHLOG_PAGE_SIZE);
++	const union page *p = (const union page *)buf;
++	if (!page_valid(p))
++		return 0;
++	return sizeof(struct flashlog_header) + p->h.count * sizeof(struct flashlog_record);
++}
++
++static void drain(void)
++{
++	while (true)
++	{
++		k_mutex_lock(&lock, K_FOREVER);
++		int b = pending;
++		uint16_t n = next_page;
++		k_mutex_unlock(&lock);
++		if (b < 0)
++			return;
++		write_page(&bufs[b], n);
++		k_mutex_lock(&lock, K_FOREVER);
++		next_page = n + 1;
++		pending = -1;
++		k_mutex_unlock(&lock);
++	}
++}
++
++
++// --- over the radio -----------------------------------------------------------------------------------
++
++struct radio_cmd {
++	uint8_t op;
++	uint8_t arg[7];
++};
++K_MSGQ_DEFINE(radio_cmds, sizeof(struct radio_cmd), 12, 1);
++
++struct send_run {
++	uint8_t page, chunk, last_page, last_chunk;
++};
++#define SEND_RUNS 12
++static struct send_run runs[SEND_RUNS]; // ring of runs waiting to be sent, guarded by the lock
++static uint8_t run_head, run_count;
++static int64_t status_until;            // keep sending status packets until this uptime
++static int64_t last_status_sent;
++static bool status_now;
++
++void flashlog_radio_command(const uint8_t *data, uint8_t length)
++{
++	struct radio_cmd cmd = {0};
++	if (length < 1)
++		return;
++	cmd.op = data[0];
++	memcpy(cmd.arg, data + 1, MIN(sizeof(cmd.arg), (size_t)length - 1));
++	k_msgq_put(&radio_cmds, &cmd, K_NO_WAIT);
++	k_sem_give(&wake);
++}
++
++// Turn the commands that came in over the radio into requests. Runs in the log thread.
++static void radio_commands(void)
++{
++	struct radio_cmd cmd;
++	while (k_msgq_get(&radio_cmds, &cmd, K_NO_WAIT) == 0)
++	{
++		k_mutex_lock(&lock, K_FOREVER);
++		switch (cmd.op)
++		{
++		case FLASHLOG_OP_START:
++		{
++			uint16_t t = cmd.arg[1] | cmd.arg[2] << 8;
++			if (!(state == FLASHLOG_RECORDING && t == token) && !(req_start && t == req_token)) // the recorder repeats a start until it sees it answered
++			{
++				req_interval = cmd.arg[0];
++				req_token = t;
++				req_start = true;
++			}
++			break;
++		}
++		case FLASHLOG_OP_STOP:
++			if (state == FLASHLOG_RECORDING)
++				req_stop = true;
++			break;
++		case FLASHLOG_OP_ERASE:
++			if (state != FLASHLOG_ERASING)
++				req_erase = true;
++			break;
++		case FLASHLOG_OP_SEND:
++			if (run_count < SEND_RUNS)
++			{
++				struct send_run *r = &runs[(run_head + run_count++) % SEND_RUNS];
++				r->page = cmd.arg[0];
++				r->chunk = cmd.arg[1];
++				r->last_page = cmd.arg[2];
++				r->last_chunk = cmd.arg[3];
++			}
++			break;
++		case FLASHLOG_OP_CANCEL:
++			run_count = 0;
++			break;
++		default:
++			break;
++		}
++		status_now = true;
++		status_until = k_uptime_get() + 5000;
++		k_mutex_unlock(&lock);
++	}
++}
++
++int flashlog_radio_next(uint8_t tracker_id, uint8_t *pkt)
++{
++	if (!ready)
++		return 0;
++	int64_t now = k_uptime_get();
++	if (k_mutex_lock(&lock, K_NO_WAIT)) // never hold the radio thread up
++		return 0;
++	int len = 0;
++	bool active = state != FLASHLOG_IDLE || run_count || now < status_until;
++	if (status_now || (active && now - last_status_sent >= 500))
++	{
++		status_now = false;
++		last_status_sent = now;
++		uint32_t bad = dropped_pages + write_errors;
++		bool busy = working || req_start || req_stop || req_erase || pending >= 0;
++		pkt[3] = 0;
++		pkt[4] = (uint8_t)state | (full ? 0x10 : 0) | (run_count ? 0x20 : 0) | (busy ? 0x40 : 0);
++		pkt[5] = next_page & 0xFF;
++		pkt[6] = next_page >> 8;
++		pkt[7] = MIN(pages_total, 255);
++		pkt[8] = newest_take & 0xFF;
++		pkt[9] = newest_take >> 8;
++		pkt[10] = token & 0xFF;
++		pkt[11] = token >> 8;
++		pkt[12] = take_records & 0xFF;
++		pkt[13] = (take_records >> 8) & 0xFF;
++		pkt[14] = (take_records >> 16) & 0xFF;
++		pkt[15] = MIN(bad, 255);
++		len = 16;
++	}
++	else
++	{
++		while (run_count && !len)
++		{
++			struct send_run *r = &runs[run_head];
++			bool done = false;
++			if (r->page >= next_page || r->page > r->last_page)
++				done = true;
++			else
++			{
++				const union page *p = (const union page *)page_addr(r->page);
++				// a page that is not a sound log page is sent as its first chunk only, so the recorder can see that
++				size_t used = page_valid(p) ? sizeof(struct flashlog_header) + p->h.count * sizeof(struct flashlog_record) : FLASHLOG_CHUNK;
++				uint8_t chunks = DIV_ROUND_UP(used, FLASHLOG_CHUNK);
++				uint8_t last = r->page == r->last_page ? MIN(r->last_chunk, chunks - 1) : chunks - 1;
++				if (r->chunk <= last)
++				{
++					size_t off = (size_t)r->chunk * FLASHLOG_CHUNK;
++					size_t n = MIN(FLASHLOG_CHUNK, FLASHLOG_PAGE_SIZE - off);
++					pkt[3] = 1;
++					pkt[4] = r->page;
++					pkt[5] = r->chunk;
++					memset(pkt + 6, 0xFF, FLASHLOG_CHUNK);
++					memcpy(pkt + 6, p->raw + off, n);
++					len = 32;
++					r->chunk++;
++				}
++				if (r->chunk > last || r->chunk == 0) // == 0: wrapped past 255
++				{
++					if (r->page >= r->last_page)
++						done = true;
++					else
++					{
++						r->page++;
++						r->chunk = 0;
++					}
++				}
++			}
++			if (done)
++			{
++				run_head = (run_head + 1) % SEND_RUNS;
++				run_count--;
++				status_now = true; // tell the recorder the run is finished
++			}
++		}
++	}
++	k_mutex_unlock(&lock);
++	if (len)
++	{
++		pkt[1] = FLASHLOG_PACKET_REPLY;
++		pkt[2] = tracker_id;
++	}
++	return len;
++}
++
++static void flashlog_thread(void)
++{
++	if (!device_is_ready(flash_dev))
++	{
++		LOG_ERR("Flash device not ready, no on-board log");
++		return;
++	}
++	k_mutex_lock(&lock, K_FOREVER);
++	scan();
++	ready = true;
++	k_mutex_unlock(&lock);
++
++	while (true)
++	{
++		k_sem_take(&wake, K_MSEC(200));
++		drain();
++		radio_commands();
++
++		k_mutex_lock(&lock, K_FOREVER);
++		bool start = req_start, stop = req_stop, erase = req_erase;
++		uint16_t ms = req_interval;
++		req_start = req_stop = req_erase = false;
++		working = start || stop || erase;
++		k_mutex_unlock(&lock);
++
++		if (stop || erase || (start && state == FLASHLOG_RECORDING))
++		{
++			bool was_recording = false;
++			while (true)
++			{
++				k_mutex_lock(&lock, K_FOREVER);
++				if (state != FLASHLOG_RECORDING)
++				{
++					k_mutex_unlock(&lock);
++					break;
++				}
++				if (pending >= 0) // a full page is still waiting: write it first so the last one is not dropped
++				{
++					k_mutex_unlock(&lock);
++					drain();
++					continue;
++				}
++				state = FLASHLOG_IDLE;
++				was_recording = true;
++				submit_page(); // the part-filled page
++				if (take_records == 0) // nothing was recorded: the take does not exist
++				{
++					takes_stored--;
++					newest_take--;
++				}
++				k_mutex_unlock(&lock);
++				break;
++			}
++			drain();
++			if (was_recording)
++				LOG_INF("Log stopped: take %u, %u records, %u pages used", newest_take, take_records, next_page);
++		}
++
++		if (erase)
++		{
++			k_mutex_lock(&lock, K_FOREVER);
++			state = FLASHLOG_ERASING;
++			k_mutex_unlock(&lock);
++			int failed = 0;
++			for (uint16_t n = 0; n < pages_total; n++)
++			{
++				if (page_blank(n))
++					continue;
++				failed += erase_page(n) ? 1 : 0;
++				k_msleep(20); // let the radio and the sensor loop catch up between pages
++			}
++			k_mutex_lock(&lock, K_FOREVER);
++			uint16_t keep = newest_take; // take numbers keep counting up, so two downloads never look alike
++			scan();
++			newest_take = keep;
++			full = false;
++			state = FLASHLOG_IDLE;
++			k_mutex_unlock(&lock);
++			LOG_INF("Log erased (%d pages failed)", failed);
++		}
++
++		if (start)
++		{
++			k_mutex_lock(&lock, K_FOREVER);
++			if (next_page >= pages_total)
++			{
++				full = true;
++				LOG_WRN("Log is full, erase it first");
++			}
++			else
++			{
++				interval_ms = ms ? ms : DEFAULT_INTERVAL_MS;
++				token = req_token;
++				newest_take++;
++				takes_stored++;
++				take_records = 0;
++				seq = 0;
++				cur = 0;
++				pending = -1;
++				bufs[0].h.count = 0;
++				last_sample = 0;
++				full = false;
++				dropped_pages = write_errors = dirty_erases = 0;
++				state = FLASHLOG_RECORDING;
++				LOG_INF("Log started: take %u at page %u of %u, every %u ms", newest_take, next_page, pages_total, interval_ms);
++			}
++			k_mutex_unlock(&lock);
++		}
++		working = false;
++	}
++}
++
++K_THREAD_DEFINE(flashlog_thread_id, 1536, flashlog_thread, NULL, NULL, NULL, FLASHLOG_THREAD_PRIORITY, 0, 0);
++
++#else // no room or no flash on this board: the log does nothing
++
++void flashlog_sample(const float *q, const float *a) {}
++void flashlog_request_start(uint16_t interval_ms) {}
++void flashlog_request_stop(void) {}
++void flashlog_request_erase(void) {}
++bool flashlog_busy(void) { return false; }
++void flashlog_get_status(struct flashlog_status *s) { memset(s, 0, sizeof(*s)); }
++void flashlog_radio_command(const uint8_t *data, uint8_t length) {}
++int flashlog_radio_next(uint8_t tracker_id, uint8_t *pkt) { return 0; }
++int flashlog_read_page(uint16_t n, uint8_t *buf) { return 0; }
++
++#endif
+diff --git a/src/system/flashlog.h b/src/system/flashlog.h
+new file mode 100644
+index 0000000..707d08d
+--- /dev/null
++++ b/src/system/flashlog.h
+@@ -0,0 +1,97 @@
++/*
++ * mopuc: on-board motion log.
++ *
++ * Records the orientation and acceleration the tracker produces into the flash left over above the
++ * firmware, so a take can be read back complete afterwards whatever the radio dropped. See flashlog.c.
++ */
++#ifndef SLIMENRF_SYSTEM_FLASHLOG
++#define SLIMENRF_SYSTEM_FLASHLOG
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define FLASHLOG_PAGE_SIZE 4096
++#define FLASHLOG_MAGIC 0x4C504F4DUL // "MOPL"
++#define FLASHLOG_VERSION 1
++#define FLASHLOG_RECORDS_PER_PAGE 255
++
++struct flashlog_record { // 16 bytes
++	uint16_t dt_ms;      // milliseconds after the page's base_ms
++	int16_t q[4];        // x y z w, 1/32768, the same numbers packet type 1 sends
++	int16_t a[3];        // m/s^2 in 1/128, the same numbers packet type 1 sends
++} __packed;
++
++struct flashlog_header { // 16 bytes
++	uint32_t magic;
++	uint16_t take;       // counts up with every "start"
++	uint16_t seq;        // page number within the take, from 0
++	uint32_t base_ms;    // tracker uptime of the page's first record, low 32 bits
++	uint8_t count;       // records in this page, 1..255
++	uint8_t version;
++	uint16_t crc;        // CRC-16/CCITT (seed 0xFFFF) over the 14 bytes before it, then the records
++} __packed;
++
++enum flashlog_state {
++	FLASHLOG_IDLE,
++	FLASHLOG_RECORDING,
++	FLASHLOG_ERASING,
++};
++
++struct flashlog_status {
++	enum flashlog_state state;
++	uint32_t region_start, region_end; // flash addresses
++	uint16_t pages_total, pages_used;
++	uint16_t takes;              // takes stored
++	uint16_t take;               // number of the newest take (0 = none)
++	uint32_t records;            // records in the take being recorded, or in the newest one
++	uint16_t interval_ms;        // minimum spacing between records
++	uint32_t dropped_pages;      // pages thrown away because the writer fell behind
++	uint32_t write_errors;       // pages that did not read back as written
++	uint32_t dirty_erases;       // pages that had to be erased in the middle of a take
++	bool full;                   // the last take stopped because the region ran out
++};
++
++// Called from the sensor loop with every new orientation (q is w x y z, a is m/s^2). Cheap when idle.
++void flashlog_sample(const float *q, const float *a);
++
++// Requests. They return at once; the log thread carries them out. Safe from any thread.
++void flashlog_request_start(uint16_t interval_ms); // 0 keeps the default (8 ms, which gives 100 a second)
++void flashlog_request_stop(void);
++void flashlog_request_erase(void);
++
++void flashlog_get_status(struct flashlog_status *s);
++bool flashlog_busy(void); // a request is still being carried out
++
++// Copies stored page n (0..pages_used-1) into buf (FLASHLOG_PAGE_SIZE bytes). Returns the number of bytes
++// that carry data (header + records), or 0 if the page holds no valid log page.
++int flashlog_read_page(uint16_t n, uint8_t *buf);
++
++// --- over the radio ---------------------------------------------------------------------------------
++// The recorder drives the log through the receiver, which already relays 16-byte packets to a tracker
++// and passes a tracker's packets on unchanged. Command (recorder -> tracker), 16 bytes:
++//   [1] FLASHLOG_PACKET_COMMAND  [2] tracker id or 255 for all  [3] op  [4..] arguments
++// Reply (tracker -> recorder), packet id FLASHLOG_PACKET_REPLY, [3] kind:
++//   kind 0, 16 bytes: status   [4] state | full<<4 | streaming<<5 | busy<<6  [5..6] pages used  [7] pages total
++//                              [8..9] take  [10..11] token of the last start  [12..14] records  [15] dropped + errors (max 255)
++//   kind 1, 32 bytes: data     [4] page  [5] chunk  [6..31] bytes chunk*26 .. chunk*26+25 of the page
++#define FLASHLOG_PACKET_COMMAND 0x6B
++#define FLASHLOG_PACKET_REPLY 0x6C
++#define FLASHLOG_CHUNK 26
++
++enum flashlog_op {
++	FLASHLOG_OP_START = 1,  // [4] interval ms (0 = default)  [5..6] token: a start that repeats the running take's token is ignored
++	FLASHLOG_OP_STOP = 2,
++	FLASHLOG_OP_ERASE = 3,
++	FLASHLOG_OP_STATUS = 4, // just answer with a status packet
++	FLASHLOG_OP_SEND = 5,   // [4] page [5] chunk [6] last page [7] last chunk: send that run of chunks, in order
++	FLASHLOG_OP_CANCEL = 6, // forget every send that is waiting
++};
++
++// A command packet arrived (op and arguments, from byte [3]). Safe from interrupt context.
++void flashlog_radio_command(const uint8_t *data, uint8_t length);
++
++// Fill pkt (32 bytes, [0] left for the sequence number) with the next packet the log wants to send.
++// Returns its length including byte [0], or 0 if there is nothing to send. Call from thread context.
++int flashlog_radio_next(uint8_t tracker_id, uint8_t *pkt);
++
++#endif
+diff --git a/src/system/system.c b/src/system/system.c
+index 49c9183..243a34c 100644
+--- a/src/system/system.c
++++ b/src/system/system.c
+@@ -418,7 +418,10 @@ static void button_thread(void)
+ 		}
+ 		if (press_time && k_uptime_get() - press_time > 1000 && button_read()) // Button is being held
+ 		{
+-			if (sys_user_shutdown()) // held for 1 second, reset pairing
++			if (!get_status(SYS_STATUS_PLUGGED)) // mopuc: off the charger a held button does nothing, so a dancer lying on a puc cannot switch it off or unpair it
++			{
++			}
++			else if (sys_user_shutdown()) // held for 1 second, reset pairing
+ 			{
+ 				LOG_INF("Pairing requested");
+ 				pairing_request_pair();
+diff --git a/src/system/watchdog.c b/src/system/watchdog.c
+new file mode 100644
+index 0000000..ee44e4f
+--- /dev/null
++++ b/src/system/watchdog.c
+@@ -0,0 +1,97 @@
++/*
++ * mopuc addition: hardware watchdog.
++ *
++ * If the firmware stops scheduling its threads (a stuck loop, an interrupt flood from a glitched
++ * sensor, a deadlock that hogs the CPU), the chip resets itself after WDT_TIMEOUT_S and the tracker
++ * rejoins by itself. Without this a hung tracker keeps its radio slot alive with frozen data and
++ * ignores the button and USB until someone opens the case and shorts RST.
++ *
++ * The watchdog is fed from the lowest-priority application thread, so starving any thread above it
++ * for longer than the timeout trips it. It keeps counting while the CPU idles; the feeder wakes once
++ * a second. System OFF (sleep, shutdown) stops the watchdog, and waking from it is a reset anyway.
++ *
++ * The nRF watchdog cannot be stopped once started, and it survives a soft reset. The firmware's own
++ * reboot starts feeding again well inside the timeout, and the UF2 bootloader (0.6.0) feeds it too:
++ * tested 2026-11-29, the bootloader drive stayed up for 30 s after the "dfu" command.
++ */
++#include <zephyr/kernel.h>
++#include <zephyr/init.h>
++#include <zephyr/logging/log.h>
++#include <nrf.h>
++
++#include "thread_priority.h"
++#include "watchdog.h"
++
++LOG_MODULE_REGISTER(watchdog, LOG_LEVEL_INF);
++
++#if defined(NRF_WDT) && defined(NRF_POWER)
++
++#define WDT_TIMEOUT_S 5
++#define WDT_FEED_MS 1000
++#define WDT_RELOAD_KEY 0x6E524635UL
++
++static bool reset_by_watchdog;
++static uint32_t reset_reason_raw;
++
++static int watchdog_note_reset(void)
++{
++	/* main() clears RESETREAS, so look before it runs */
++	reset_reason_raw = NRF_POWER->RESETREAS;
++	reset_by_watchdog = reset_reason_raw & POWER_RESETREAS_DOG_Msk;
++	return 0;
++}
++SYS_INIT(watchdog_note_reset, APPLICATION, 0);
++
++bool watchdog_caused_reset(void)
++{
++	return reset_by_watchdog;
++}
++
++uint32_t watchdog_reset_reason(void)
++{
++	return reset_reason_raw;
++}
++
++void watchdog_reset_now(void)
++{
++	irq_lock();
++	while (1)
++		;
++}
++
++static void watchdog_thread(void)
++{
++	if (reset_by_watchdog)
++		LOG_WRN("Last reset was by the watchdog: the firmware had stopped responding");
++
++	NRF_WDT->CONFIG = WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos | WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos;
++	NRF_WDT->CRV = WDT_TIMEOUT_S * 32768 - 1;
++	NRF_WDT->RREN = WDT_RREN_RR0_Enabled << WDT_RREN_RR0_Pos;
++	NRF_WDT->TASKS_START = 1;
++
++	while (1)
++	{
++		NRF_WDT->RR[0] = WDT_RELOAD_KEY;
++		k_msleep(WDT_FEED_MS);
++	}
++}
++
++K_THREAD_DEFINE(watchdog_thread_id, 384, watchdog_thread, NULL, NULL, NULL, WATCHDOG_THREAD_PRIORITY, 0, 0);
++
++#else
++
++bool watchdog_caused_reset(void)
++{
++	return false;
++}
++
++uint32_t watchdog_reset_reason(void)
++{
++	return 0;
++}
++
++void watchdog_reset_now(void)
++{
++}
++
++#endif
+diff --git a/src/system/watchdog.h b/src/system/watchdog.h
+new file mode 100644
+index 0000000..f4656ed
+--- /dev/null
++++ b/src/system/watchdog.h
+@@ -0,0 +1,16 @@
++#ifndef SLIMENRF_SYSTEM_WATCHDOG
++#define SLIMENRF_SYSTEM_WATCHDOG
++
++#include <stdbool.h>
++#include <stdint.h>
++
++/* True if this boot followed a watchdog reset. */
++bool watchdog_caused_reset(void);
++
++/* Raw RESETREAS as found at boot: 0 power-on or brownout, 1 reset pin, 2 watchdog, 4 software, 8 CPU lock-up, 0x10000 woke from off by pin. */
++uint32_t watchdog_reset_reason(void);
++
++/* Stop everything and let the watchdog reset the chip (within its timeout). Does not return. */
++void watchdog_reset_now(void);
++
++#endif
+diff --git a/src/thread_priority.h b/src/thread_priority.h
+index 4004946..7df6c1f 100644
+--- a/src/thread_priority.h
++++ b/src/thread_priority.h
+@@ -19,3 +19,5 @@
+ #define STATUS_WARN_THREAD_PRIORITY 6
+ #define BUTTON_THREAD_PRIORITY 6
+ #define TEMP_THREAD_PRIORITY 6
++#define FLASHLOG_THREAD_PRIORITY 8 // mopuc: the on-board log writes flash in the background, below everything but the watchdog
++#define WATCHDOG_THREAD_PRIORITY 9 // mopuc: below every other application thread, so starving any of them trips the watchdog

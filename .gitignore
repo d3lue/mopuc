@@ -1,0 +1,32 @@
+.DS_Store
+__pycache__/
+.venv/
+
+# Installers, video and archives kept in this folder but not part of the repo
+*.dmg
+*.mov
+*.zip
+
+# Upstream clones and old zip snapshots (each clone is its own git repo)
+/_snapshots/
+/reference/
+
+# Firmware workspace: keep only our own files; the SDK and app repos are managed by west/git
+/fw/*
+!/fw/build.sh
+!/fw/patches/
+/fw/patches/*
+!/fw/patches/tracker-mopuc.patch
+!/fw/patches/receiver-hid-stall-and-batching.patch
+!/fw/out/
+/fw/out/*
+!/fw/out/tracker.uf2
+!/fw/out/receiver.hex
+
+# Take recorder: keep the code, not its Python environment or recorded takes
+/recorder/.venv/
+/recorder/takes/
+
+# Case: the board-only (no battery) variant is shelved
+/smol_tracker_case/smol_case_stl/board only/
+/smol_tracker_case/smol_case_stl/shell_board_only.stl

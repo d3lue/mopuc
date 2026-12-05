@@ -1,0 +1,55 @@
+diff --git a/src/hid.c b/src/hid.c
+index f60464b..b42023b 100644
+--- a/src/hid.c
++++ b/src/hid.c
+@@ -49,6 +49,8 @@ static ATOMIC_DEFINE(hid_ep_out_busy, 1);
+ #define HID_EP_REPORT_COUNT 4
+ 
+ uint8_t report_buffer[64];
++static int64_t in_busy_since; // mopuc: when the IN endpoint was last marked busy
++#define IN_BUSY_TIMEOUT_MS 250
+ uint8_t ep_read_buffer[256]; // TODO: no struct // TODO: is possible to read >64 bytes, e.g. a delayed read?
+ 
+ LOG_MODULE_REGISTER(hid_event, LOG_LEVEL_INF);
+@@ -98,6 +100,7 @@ static void send_report(struct k_work *work)
+ 	}
+ 
+ 	if (!atomic_test_and_set_bit(hid_ep_in_busy, HID_EP_BUSY_FLAG)) {
++		in_busy_since = k_uptime_get();
+ 		last_registration_sent = k_uptime_get();
+ 		int ret, wrote;
+ 		int buffer_index = 0;
+@@ -111,7 +114,8 @@ static void send_report(struct k_work *work)
+ 				ret = k_msgq_get(&reports, &report, K_NO_WAIT);
+ 				if(ret < 0)
+ 					break;
+-				memcpy(report_buffer, &report.data, report.length);
++				// mopuc: was always written at offset 0, so a second packet in the same report overwrote the first
++				memcpy(report_buffer + buffer_index, &report.data, report.length);
+ 				buffer_index += report.length;
+ 			} else {
+ 				break;
+@@ -135,12 +139,20 @@ static void send_report(struct k_work *work)
+ 			 * Do nothing and wait until host has reset the device
+ 			 * and hid_ep_in_busy is cleared.
+ 			 */
+-			LOG_ERR("Failed to submit report");
++			// mopuc: the busy flag used to stay set here for good, which stopped all reports until a replug.
++			atomic_clear_bit(hid_ep_in_busy, HID_EP_BUSY_FLAG);
++			static int64_t last_fail_log;
++			if (k_uptime_get() - last_fail_log > 1000) {
++				last_fail_log = k_uptime_get();
++				LOG_ERR("Failed to submit report (%d)", ret);
++			}
+ 		} else {
+ 			//LOG_DBG("Report submitted");
+ 		}
+-	} else { // busy with what
+-		//LOG_DBG("HID IN endpoint busy");
++	} else if (k_uptime_get() - in_busy_since > IN_BUSY_TIMEOUT_MS) {
++		// mopuc: a write that never completes (e.g. cancelled by a USB suspend) left the endpoint marked busy forever.
++		atomic_clear_bit(hid_ep_in_busy, HID_EP_BUSY_FLAG);
++		LOG_WRN("HID IN endpoint busy for over %d ms, retrying", IN_BUSY_TIMEOUT_MS);
+ 	}
+ }
+ 

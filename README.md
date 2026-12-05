@@ -1,0 +1,75 @@
+# Mopuc
+
+Wireless IMU motion-capture pucs: firmware, the monitor/recorder that runs on the computer, and the 3D-printed case.
+
+| Folder | Contents |
+|---|---|
+| `fw/` | Puc and receiver firmware: patches on top of the SlimeVR nRF firmware, a build script and built images |
+| `recorder/` | Python monitor (live web page with a record button) and command-line take recorder |
+| `smol_tracker_case/` | Case STLs and the Blender script that generates them |
+
+## Firmware (`fw/`)
+
+The pucs run [SlimeVR-Tracker-nRF](https://github.com/SlimeVR/SlimeVR-Tracker-nRF) and the receiver runs
+[SlimeVR-Tracker-nRF-Receiver](https://github.com/SlimeVR/SlimeVR-Tracker-nRF-Receiver), both on SlimeVR's fork of
+the nRF Connect SDK (`sdk-nrf` revision `v3.1-slimevr`, Zephyr). The upstream sources are not copied here; this
+repo holds the changes as patches.
+
+| File | Applies to | Upstream commit |
+|---|---|---|
+| `patches/tracker-mopuc.patch` | SlimeVR-Tracker-nRF | `3a89f42e3b46978be7bbb2e2a885de5162b27617` |
+| `patches/receiver-hid-stall-and-batching.patch` | SlimeVR-Tracker-nRF-Receiver | `82bc048e95bb78db08a5e62e9016edbc0408f81f` |
+
+The tracker patch adds an on-board flash log of each take (`src/system/flashlog.c`), a watchdog with sensor
+recovery (`src/system/watchdog.c`), and changes to the six-side calibration, the ESB connection, the console and
+the ICM-45686 driver. The receiver patch changes `src/hid.c`.
+
+Built images:
+
+- `out/tracker.uf2` — puc, board `promicro_uf2/nrf52840/stackedspi` (ProMicro nRF52840 + stacked ICM-45686 over SPI)
+- `out/receiver.hex` — receiver, board `holyiot_21017/nrf52840` (Holyiot 21017 dongle)
+
+To build from source, clone both upstream repos into `fw/` at the commits above, apply the patches with
+`git apply`, set up the west workspace from `SlimeVR-Tracker-nRF/west.yml` with a Python environment in `fw/.venv`,
+and install Zephyr SDK 0.17.0. Then:
+
+    ./build.sh tracker     # -> out/tracker.uf2
+    ./build.sh receiver    # -> out/receiver.hex
+
+`build.sh` builds the tracker with the magnetometer off (`CONFIG_SENSOR_USE_MAG=n`) and a 30-minute sleep timeout
+(`CONFIG_ACTIVE_TIMEOUT_DELAY=1800000`). Extra arguments are passed to CMake.
+
+## Monitor and recorder (`recorder/`)
+
+Needs Python 3 with `hidapi` (`pip install hidapi`) in `recorder/.venv`. Only one program can hold the receiver:
+close SlimeVR Server first.
+
+    ./monitor.sh            # live page at http://127.0.0.1:8765, with a record button
+    ./record.sh [name]      # record a take from the command line into takes/
+
+| File | Purpose |
+|---|---|
+| `monitor.py`, `monitor.html` | Live page showing every puc, recording, skeleton view |
+| `record.py` | Take recorder; writes `motion.csv`, `status.csv`, `take.json` per take |
+| `puclog.py`, `logradio.py` | Start, stop and download the pucs' on-board logs over the radio |
+| `spintest.py` | Heading error of each puc after fast turns, from a recorded take |
+| `pucs.json` | Puc address -> name |
+| `receivers.json` | Receiver serial numbers |
+| `placement.json` | Puc name -> body part |
+| `poses.json` | Calibration poses |
+
+## Case (`smol_tracker_case/`)
+
+`smol_butterfly_case.py` is a parametric Blender script (4.x / 5.x) that generates every part:
+
+    blender -b -P smol_butterfly_case.py                 # -> smol_case_stl/
+    blender -b -P smol_butterfly_case.py -- --rotated    # rotated layout -> smol_case_stl/rotated/
+
+| STL | Part |
+|---|---|
+| `shell.stl` | One-piece shell holding the board and the battery |
+| `plate.stl` | Base plate, no number |
+| `plate_pucNN.stl` | Base plate labelled with the puc number |
+| `dock.stl` | Charging dock |
+
+Units are millimetres. Print notes are in the header of the script.
