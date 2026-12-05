@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mopuc monitor: a live page showing every puc, with a record button.
+"""MoPuc monitor: a live page showing every puc, with a record button.
 
     ./monitor.sh            then open http://127.0.0.1:8765 (it opens by itself)
 
@@ -327,7 +327,7 @@ def main():
     except OSError:
         sys.exit("Port %d is in use: is the monitor already running?" % PORT)
     url = "http://127.0.0.1:%d" % PORT
-    print("mopuc monitor at %s  (Ctrl-C to quit)" % url)
+    print("MoPuc monitor at %s  (Ctrl-C to quit)" % url)
     if "--no-browser" not in sys.argv:
         webbrowser.open(url)
     try:

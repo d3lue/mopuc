@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mopuc skeleton: a 15-segment humanoid fitted to one dancer from a camera take (Paqarina 26-point format).
+"""MoPuc skeleton: a 15-segment humanoid fitted to one dancer from a camera take (Paqarina 26-point format).
 
     python skeleton.py fit <camera take folder> [-o dancer.json]   measure the dancer, write the skeleton, report the fit
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mopuc take recorder: logs every puc packet from the receiver with an arrival timestamp.
+"""MoPuc take recorder: logs every puc packet from the receiver with an arrival timestamp.
 
     ./record.sh                    record until Ctrl-C into takes/<date>_<time>/
     ./record.sh tinku_03           same, folder name ends in _tinku_03
@@ -271,7 +271,7 @@ class Take:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Record mopuc tracker data from the receiver.")
+    ap = argparse.ArgumentParser(description="Record MoPuc tracker data from the receiver.")
     ap.add_argument("name", nargs="?", default="", help="label added to the take folder name")
     ap.add_argument("--seconds", type=float, default=0, help="stop after this many seconds (default: until Ctrl-C)")
     ap.add_argument("--out", default=TAKES, help="folder that holds the takes")

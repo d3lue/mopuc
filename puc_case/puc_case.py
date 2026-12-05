@@ -1,5 +1,5 @@
 """
-Mopuc puc case v4 (one-piece) - parametric, Blender 4.x / 5.x
+MoPuc puc case v4 (one-piece) - parametric, Blender 4.x / 5.x
 -----------------------------------------------------------------------
 Parts (exported as STL, 1 unit = 1 mm):
   shell   one rigid shell holding the board and the battery side by side

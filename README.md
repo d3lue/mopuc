@@ -1,4 +1,4 @@
-# Mopuc
+# MoPuc
 
 Wireless IMU motion-capture pucs: firmware, the monitor/recorder that runs on the computer, and the 3D-printed case.
 
@@ -114,9 +114,9 @@ The built images also contain code from these projects. The licence texts are in
 
 Under the Nordic 5-Clause licence the images may only be used with a Nordic Semiconductor integrated circuit.
 
-Mopuc is not affiliated with or endorsed by SlimeVR.
+MoPuc is not affiliated with or endorsed by SlimeVR.
 
 Copyright 2026 Daniel Fallshaw.
 
-Mopuc's own work (the recorder, the skeleton, the case, the parts list and the firmware changes) is licensed under
+MoPuc's own work (the recorder, the skeleton, the case, the parts list and the firmware changes) is licensed under
 the Apache License 2.0; see [LICENSE](LICENSE). The components listed above keep their own licences.
