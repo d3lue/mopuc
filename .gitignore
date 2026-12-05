@@ -18,6 +18,7 @@ __pycache__/
 /fw/patches/*
 !/fw/patches/tracker-mopuc.patch
 !/fw/patches/receiver-hid-stall-and-batching.patch
+!/fw/licenses/
 !/fw/out/
 /fw/out/*
 !/fw/out/tracker.uf2

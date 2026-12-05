@@ -73,3 +73,26 @@ close SlimeVR Server first.
 | `dock.stl` | Charging dock |
 
 Units are millimetres. Print notes are in the header of the script.
+
+## Credits and licences
+
+The firmware in `fw/` is derived from [SlimeVR-Tracker-nRF](https://github.com/SlimeVR/SlimeVR-Tracker-nRF) and
+[SlimeVR-Tracker-nRF-Receiver](https://github.com/SlimeVR/SlimeVR-Tracker-nRF-Receiver), copyright (c) 2024 sctanf
+and SlimeVR Contributors, dual-licensed under the MIT License or the Apache License 2.0. The patches in
+`fw/patches/` are the changes made to those sources at the commits listed above, and the images in `fw/out/` are
+built from the patched sources.
+
+The built images also contain code from these projects. The licence texts are in `fw/licenses/`:
+
+| Component | Licence | File |
+|---|---|---|
+| SlimeVR-Tracker-nRF, SlimeVR-Tracker-nRF-Receiver | MIT or Apache-2.0 | `SlimeVR-LICENSE-MIT`, `SlimeVR-LICENSE-APACHE` |
+| VQF-C (sensor fusion), copyright (c) 2024 Hugo Chiang | MIT | `VQF-C-LICENSE` |
+| Zephyr | Apache-2.0 | `Zephyr-LICENSE` |
+| nRF Connect SDK, copyright (c) 2018 Nordic Semiconductor ASA | Nordic 5-Clause | `Nordic-5-Clause-LICENSE` |
+
+Under the Nordic 5-Clause licence the images may only be used with a Nordic Semiconductor integrated circuit.
+
+Mopuc is not affiliated with or endorsed by SlimeVR.
+
+The licence for Mopuc's own work (the recorder, the case and the firmware changes) has not been chosen yet.
