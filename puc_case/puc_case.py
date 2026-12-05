@@ -1,5 +1,5 @@
 """
-Smol SlimeVR tracker case v4 (one-piece) - parametric, Blender 4.x / 5.x
+Mopuc puc case v4 (one-piece) - parametric, Blender 4.x / 5.x
 -----------------------------------------------------------------------
 Parts (exported as STL, 1 unit = 1 mm):
   shell   one rigid shell holding the board and the battery side by side
@@ -24,16 +24,16 @@ Frame: X = along the board (x=0 is the USB end, also the battery's lead end),
        at the top, the battery sits on the right (+Y).
 
 The battery leads pass through a gap in the partition right beside the USB
-port. The tracker goes in a fabric sleeve, so there are no strap loops.
+port. The puc goes in a fabric sleeve, so there are no strap loops.
 
 Board-only variant: a second, smaller case for a board with no battery of its own, powered
-over two wires from another tracker's battery. It has no battery compartment, no charging
+over two wires from another puc's battery. It has no battery compartment, no charging
 pads and no dock; the power leads leave through a slot in the side wall beside the USB port.
 Its parts are exported as shell_board_only.stl and plate_board_only.stl.
 
 Run in Blender: Scripting tab > open this file > Run Script.
-Or headless:   blender -b -P smol_butterfly_case.py
-Board-only:    blender -b -P smol_butterfly_case.py -- --no-battery   (or set BATTERY = False)
+Or headless:   blender -b -P puc_case.py
+Board-only:    blender -b -P puc_case.py -- --no-battery   (or set BATTERY = False)
 Change dimensions in the PARAMETERS block only.
 """
 
@@ -41,11 +41,11 @@ import bpy, bmesh, os, math, sys
 
 # =========================== PARAMETERS (mm) ===========================
 OUT_DIR = os.path.join(os.path.dirname(bpy.data.filepath) if bpy.data.filepath
-                       else os.path.dirname(os.path.abspath(__file__)), "smol_case_stl")
+                       else os.path.dirname(os.path.abspath(__file__)), "stl")
 
-BATTERY   = "--no-battery" not in sys.argv   # False: board-only case, powered over a lead from another tracker
+BATTERY   = "--no-battery" not in sys.argv   # False: board-only case, powered over a lead from another puc
 SUFFIX    = "" if BATTERY else "_board_only"
-# Rotated layout:  blender -b -P smol_butterfly_case.py -- --rotated   (parts go to smol_case_stl/rotated/)
+# Rotated layout:  blender -b -P puc_case.py -- --rotated   (parts go to stl/rotated/)
 # The board is turned end for end relative to the battery, so the USB port is on the narrow end of the
 # case (the end the battery does not reach) and the push button sits in the corner beside the battery
 # instead of standing out of the outer wall. In this script's frame the board stays put (x=0 is still
@@ -61,7 +61,7 @@ ROT_ARM_W = 3.0     # rotated: spring arm width on the board's outer wall (the a
 ROT_GRIP_X = (0.45, 0.85)   # rotated: grip bumps along the board, clear of the switch
 ROT_LABEL_Y = -1.5  # rotated: centre of the word across the board section (clear of the spring arms, now on +Y)
 
-# --- measured parts (ruler-measured: adjust after the first soldered tracker) ---
+# --- measured parts (ruler-measured: adjust after the first soldered puc) ---
 BOARD_L   = 33.0    # ProMicro length
 BOARD_W   = 18.0    # ProMicro width
 PCB_T     = 1.2     # ProMicro PCB thickness
@@ -201,7 +201,7 @@ LEAD_X    = (3.0, 5.0)   # board-only case: power-lead slot in the side wall, as
                     # It runs down through the base so the board drops in with the leads already soldered on.
 LEAD_RISE = 1.8     # board-only case: height of that slot above the PCB's top face
 
-# --- name sunk into the plate's outer face: the system is "mopuc", each tracker is a numbered puc ---
+# --- name sunk into the plate's outer face: the system is "mopuc", each one is a numbered puc ---
 LABEL      = "puc"     # word over the board section; "" = no numbered plates
 LABEL_NUM  = "%02d"    # number over the battery section; one plate is exported per number, as plate_puc01.stl ...
 PUCS       = (1, 10)   # first and last number; or on the command line:  -- --pucs 1-12

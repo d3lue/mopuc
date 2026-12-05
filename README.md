@@ -6,7 +6,7 @@ Wireless IMU motion-capture pucs: firmware, the monitor/recorder that runs on th
 |---|---|
 | `fw/` | Puc and receiver firmware: patches on top of the SlimeVR nRF firmware, a build script and built images |
 | `recorder/` | Python monitor (live web page with a record button) and command-line take recorder |
-| `smol_tracker_case/` | Case STLs and the Blender script that generates them |
+| `puc_case/` | Case STLs and the Blender script that generates them |
 
 ## Firmware (`fw/`)
 
@@ -36,7 +36,7 @@ and install Zephyr SDK 0.17.0. Then:
     ./build.sh tracker     # -> out/tracker.uf2
     ./build.sh receiver    # -> out/receiver.hex
 
-`build.sh` builds the tracker with the magnetometer off (`CONFIG_SENSOR_USE_MAG=n`) and a 30-minute sleep timeout
+`build.sh` builds the puc firmware with the magnetometer off (`CONFIG_SENSOR_USE_MAG=n`) and a 30-minute sleep timeout
 (`CONFIG_ACTIVE_TIMEOUT_DELAY=1800000`). Extra arguments are passed to CMake.
 
 ## Monitor and recorder (`recorder/`)
@@ -58,12 +58,12 @@ close SlimeVR Server first.
 | `placement.json` | Puc name -> body part |
 | `poses.json` | Calibration poses |
 
-## Case (`smol_tracker_case/`)
+## Case (`puc_case/`)
 
-`smol_butterfly_case.py` is a parametric Blender script (4.x / 5.x) that generates every part:
+`puc_case.py` is a parametric Blender script (4.x / 5.x) that generates every part:
 
-    blender -b -P smol_butterfly_case.py                 # -> smol_case_stl/
-    blender -b -P smol_butterfly_case.py -- --rotated    # rotated layout -> smol_case_stl/rotated/
+    blender -b -P puc_case.py                 # -> stl/
+    blender -b -P puc_case.py -- --rotated    # rotated layout -> stl/rotated/
 
 | STL | Part |
 |---|---|

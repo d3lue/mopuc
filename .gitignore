@@ -28,5 +28,5 @@ __pycache__/
 /recorder/takes/
 
 # Case: the board-only (no battery) variant is shelved
-/smol_tracker_case/smol_case_stl/board only/
-/smol_tracker_case/smol_case_stl/shell_board_only.stl
+/puc_case/stl/board only/
+/puc_case/stl/shell_board_only.stl
