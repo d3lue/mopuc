@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MoPuc</title>
-<meta name="claude:search" content="Website for MoPuc, an open-source wireless motion-capture system: fifteen IMU pucs worn on the body, a USB receiver, a recorder and a skeleton fitter. The page shows a dancer figure dotted with numbered pucs on a cobalt band, then explains how the system works, the hardware, the software, how performer data is handled and how to get started. A project landing page in the style of an engineering datasheet.">
-<meta name="description" content="MoPuc: open-source wireless IMU motion-capture pucs. Firmware, recorder, skeleton fitter and 3D-printed case.">
+<title>MOPUC</title>
+<meta name="claude:search" content="Website for MOPUC, an open-source motion-capture suit built from small wearable sensors called pucs, so dancers and communities can record and own their own movement data. The page shows a dancer figure dotted with numbered pucs on a cobalt band, then tells why the project exists and its roadmap, explains how the system works, the hardware, the software, how performer data is handled and how to get started. A project landing page in the style of an engineering datasheet.">
+<meta name="description" content="MOPUC is an open-source motion capture suit built in Cochabamba, Bolivia. If your body is going to teach the machines, you should hold the tool that records it.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
@@ -90,6 +90,22 @@ pre code{font-size:14px;overflow-wrap:normal}
 .copy-btn:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
 .steps{margin:0;padding-left:20px}
 .steps li{margin-bottom:10px;max-width:62ch}
+.suit{display:grid;gap:12px;margin-top:26px}
+.cost{padding:16px 18px;border-radius:12px;background:var(--pale);border:1px solid var(--rule)}
+.cost strong{display:block;font:600 clamp(28px,3vw,36px)/1.1 "Space Grotesk",sans-serif;color:var(--soft);text-decoration:line-through;text-decoration-thickness:3px}
+.cost.new{background:var(--co);border-color:var(--co);color:#fff}
+.cost.new strong{color:#fff;text-decoration:none}
+.cost span{font-size:15px}
+.prose p{font-size:17px}
+.sig{font:600 18px "Space Grotesk",sans-serif}
+.road{list-style:none;margin:28px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px}
+.road li{border-top:3px solid var(--rule);padding:14px 0 18px;position:relative}
+.road li.done,.road li.goal{border-top-color:var(--co)}
+.road .when{display:block;font-size:14px;font-weight:600;color:var(--co2);margin-bottom:6px;white-space:nowrap}
+.road p{font-size:15px;color:var(--soft)}
+.road li.goal h3{color:var(--co2)}
+@media(max-width:900px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.road{grid-template-columns:minmax(0,1fr)}}
 footer{background:#070a14;color:#c9cfe6;font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between}
 footer a{color:#fff}
@@ -100,18 +116,18 @@ footer a{color:#fff}
 </style>
 </head>
 <body>
-<nav aria-label="Main"><div class="wrap"><b>MoPuc</b><span class="links" style="display:contents"><a href="#how">How it works</a><a href="#hardware">Hardware</a><a href="#software">Software</a><a href="#data">Performer data</a><a href="#start">Get started</a></span><a href="https://github.com/d3lue/mopuc">GitHub</a></div></nav>
+<nav aria-label="Main"><div class="wrap"><b>MOPUC</b><span class="links" style="display:contents"><a href="#why">Why</a><a href="#roadmap">Roadmap</a><a href="#how">How it works</a><a href="#hardware">Hardware</a><a href="#software">Software</a><a href="#start">Get started</a></span><a href="https://github.com/d3lue/mopuc">GitHub</a></div></nav>
 
 <header class="band hero">
  <div class="wrap">
   <div class="copy">
-   <h1>MoPuc</h1>
-   <p class="lede">Wireless motion-capture pucs, one on every part of the body. Open hardware, open firmware, built for dancers.</p>
-   <div class="btns"><a class="btn solid" href="#start">Get started</a><a class="btn line" href="https://github.com/d3lue/mopuc">View on GitHub</a></div>
+   <h1>MOPUC</h1>
+   <p class="lede">An open-source motion capture suit. If your body is going to teach the machines, you should hold the tool that records it.</p>
+   <div class="btns"><a class="btn solid" href="#why">Read the story</a><a class="btn line" href="https://github.com/d3lue/mopuc">View on GitHub</a></div>
    <div class="figs">
-    <div><strong>15</strong><span>pucs per performer</span></div>
-    <div><strong>1</strong><span>USB receiver</span></div>
-    <div><strong>26</strong><span>camera points to fit a skeleton</span></div>
+    <div><strong>15</strong><span>sensors in the first trial</span></div>
+    <div><strong>$350</strong><span>USD in parts for the prototype</span></div>
+    <div><strong>$200</strong><span>USD target for a 19-sensor suit</span></div>
    </div>
   </div>
   <div class="stage" id="stage">
@@ -125,7 +141,51 @@ footer a{color:#fff}
  </div>
 </header>
 
-<section class="band" id="how">
+<section class="band" id="why">
+ <div class="wrap split">
+  <div>
+   <h2>The dancer possesses the knowledge. Someone else owns the means of capturing it.</h2>
+   <div class="suit">
+    <div class="cost"><strong>AUD $5,500</strong><span>proprietary suit, 2020. Used to make <em>Prison X</em>, Sundance 2021. Now dead, and can't be repaired.</span></div>
+    <div class="cost new"><strong>USD $350</strong><span>MOPUC prototype in parts, 2026. Every part open, repairable and replaceable.</span></div>
+   </div>
+  </div>
+  <div class="prose">
+   <p>In 2020, we spent AUD $5,500 on a proprietary motion capture suit to make <em>Prison X</em>, which premiered at Sundance the following year. Today the suit is dead. I can't repair it and the company that made it has moved on. I paid for the suit, but I never really owned it.</p>
+   <p>That matters more today than ever before. As robots and embodied AI learn to move, human movement is an increasingly valuable resource. But who gets to record it? Who gets access to it? Who gets to own it?</p>
+   <p>Dancers, athletes and workers possess knowledge accumulated over lifetimes, held not in books or databases but in their bodies. Yet the tools that capture this knowledge are expensive, proprietary and largely controlled by companies far removed from the people whose movements they record. Human movement has become a commodity, and the infrastructure through which it is captured will help determine who benefits from it.</p>
+   <p><strong>MOPUC is my response.</strong> It is an open-source motion capture suit I am building in Cochabamba, Bolivia, using small wearable sensors I call pucs. On 2 December 2026, in its first production trial, MOPUC captured the movements of a breakdancer using just 15 sensors as part of Violeta Ayala's project <em>Paqarina</em>. The prototype made possible a level of motion capture previously inaccessible to the project.</p>
+   <p class="sig">Dan Fallshaw</p>
+  </div>
+ </div>
+</section>
+
+<section class="band data" id="mission">
+ <div class="wrap">
+  <blockquote>A dance collective could build its own movement archive, preserve its embodied cultural knowledge, and license its data directly to AI companies or refuse its use altogether.</blockquote>
+  <div>
+   <p>MOPUC's mission begins where any single production ends. The first to do this will be the breakers of Cochabamba, who will go from wearing the suits in a production to building and owning their own.</p>
+   <p>Dance groups, performers and athletes should be able to build their own suits, record their own movements and decide how that data is used. Communities could become producers and owners of valuable training data rather than merely sources of it.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="roadmap">
+ <div class="wrap">
+  <h2>Stress-tested in production until May 2027</h2>
+  <p>MOPUC is being tested with dancers in Cochabamba as part of <em>Paqarina</em>, a Mozilla Fellowship project that uses motion data from its cast to train bespoke AI models that generate choreography for avatars and humanoid robots. During the fellowship:</p>
+  <ol class="road">
+   <li class="done"><span class="when">2 Dec 2026</span><h3>First production trial</h3><p>A breakdancer captured with 15 pucs for <em>Paqarina</em>.</p></li>
+   <li><span class="when">Fellowship</span><h3>Open hardware and software stack</h3><p>Build a suit from off-the-shelf electronic components, with documentation anyone can follow.</p></li>
+   <li><span class="when">Fellowship</span><h3>A dedicated puc circuit board</h3><p>An open board that makes the pucs smaller and cheaper, so anyone can order boards and assemble a system locally.</p></li>
+   <li><span class="when">Fellowship</span><h3>Smartphone spatial tracking</h3><p>Locate the performer in physical space and correct the positional drift of inertial capture.</p></li>
+   <li><span class="when">Fellowship</span><h3>Attribution and consent built in</h3><p>Credit and the terms of consent are recorded with each take, so they travel with the data.</p></li>
+   <li class="goal"><span class="when">Goal</span><h3>19 sensors for USD $200</h3><p>Full-body capture with accuracy comparable to commercial systems costing thousands.</p></li>
+  </ol>
+ </div>
+</section>
+
+<section class="band pale" id="how">
  <div class="wrap">
   <h2>From a movement to a take in four steps</h2>
   <p>Each puc measures its own orientation with an IMU and sends it over the radio. The computer gathers all fifteen, records them, and maps them onto a skeleton measured for that performer.</p>
@@ -154,7 +214,7 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band pale" id="hardware">
+<section class="band" id="hardware">
  <div class="wrap split">
   <div>
    <h2>Hardware you can build</h2>
@@ -176,10 +236,10 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band" id="software">
+<section class="band pale" id="software">
  <div class="wrap">
   <h2>Firmware and software</h2>
-  <p>The firmware builds on the SlimeVR nRF tracker and receiver. MoPuc keeps its changes as small patches, so it can follow upstream.</p>
+  <p>The firmware builds on the SlimeVR nRF tracker and receiver. MOPUC keeps its changes as small patches, so it can follow upstream.</p>
   <div class="cols">
    <div>
     <h3>Puc firmware</h3>
@@ -199,11 +259,11 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band data" id="data">
- <div class="wrap">
-  <blockquote>Recorded takes and fitted skeletons belong to each performer, who decides what happens to them.</blockquote>
+<section class="band" id="data">
+ <div class="wrap split">
+  <h2>Takes and skeletons belong to each performer, who decides what happens to them.</h2>
   <div>
-   <p>No performer data is kept in the MoPuc repository. Takes are written to a local <code>takes/</code> folder and skeletons to <code>skeleton/dancers/</code>, both outside version control.</p>
+   <p>No performer data is kept in the MOPUC repository. Takes are written to a local <code>takes/</code> folder and skeletons to <code>skeleton/dancers/</code>, both outside version control.</p>
    <p>Everything runs on your own computer. Nothing is uploaded anywhere.</p>
   </div>
  </div>
@@ -237,18 +297,18 @@ python3 -m venv .venv
 <section class="band pale" id="credits">
  <div class="wrap split">
   <div>
-   <h2>Credits and licence</h2>
-   <p>MoPuc's own work is licensed under the Apache License 2.0.</p>
+   <h2>Open, without asking permission</h2>
+   <p>The hardware, software and technical documentation are openly available. Anyone should be able to build, repair, modify or reinvent MOPUC without asking my permission.</p>
   </div>
   <div>
-   <p>The firmware is derived from <a href="https://github.com/SlimeVR/SlimeVR-Tracker-nRF">SlimeVR-Tracker-nRF</a> and <a href="https://github.com/SlimeVR/SlimeVR-Tracker-nRF-Receiver">SlimeVR-Tracker-nRF-Receiver</a> by sctanf and SlimeVR Contributors (MIT or Apache-2.0). The built images also include VQF-C sensor fusion by Hugo Chiang (MIT), Zephyr (Apache-2.0) and the nRF Connect SDK by Nordic Semiconductor (Nordic 5-Clause, for use with Nordic chips only).</p>
-   <p>MoPuc is not affiliated with or endorsed by SlimeVR.</p>
+   <p>MOPUC's own work is licensed under the Apache License 2.0. The firmware is derived from <a href="https://github.com/SlimeVR/SlimeVR-Tracker-nRF">SlimeVR-Tracker-nRF</a> and <a href="https://github.com/SlimeVR/SlimeVR-Tracker-nRF-Receiver">SlimeVR-Tracker-nRF-Receiver</a> by sctanf and SlimeVR Contributors (MIT or Apache-2.0). The built images also include VQF-C sensor fusion by Hugo Chiang (MIT), Zephyr (Apache-2.0) and the nRF Connect SDK by Nordic Semiconductor (Nordic 5-Clause, for use with Nordic chips only).</p>
+   <p>MOPUC is not affiliated with or endorsed by SlimeVR.</p>
   </div>
  </div>
 </section>
 
 <footer class="band" style="padding-block:28px">
- <div class="wrap"><span>© 2026 Daniel Fallshaw · Apache-2.0</span><span><a href="https://github.com/d3lue/mopuc">Source on GitHub</a> · <a href="https://github.com/d3lue/mopuc/issues">Questions and issues</a></span></div>
+ <div class="wrap"><span>© 2026 Daniel Fallshaw · Built in Cochabamba, Bolivia · Apache-2.0</span><span><a href="https://github.com/d3lue/mopuc">Source on GitHub</a> · <a href="https://github.com/d3lue/mopuc/issues">Questions and issues</a></span></div>
 </footer>
 
 <script>
