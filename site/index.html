@@ -12,10 +12,10 @@
 /* VOICE occasion, but technical: an open hardware project page, precise and calm
    IDEA an engineering datasheet for a set of wearable sensors, with the performer at its centre
    PICTURE a dancer mid-pose built from 15 segments, each carrying a numbered puc, radioing to a receiver
-   COLOUR cobalt title band, white ground, black ink, pale cobalt zones; white pucs on cobalt
+   COLOUR cobalt title band with the bright stripes of an Andean aguayo: pink, orange, sun yellow, green; white ground, tinted bands
    TYPE Space Grotesk 600 display + Inter text
    LAYOUT laptop: title and figures in the band's left corner, dancer large on the right of a full-bleed band; phone: title, dancer, figures */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e9ecf8);--soft:light-dark(#4a5068,#a5acc6);--co:light-dark(#1240e0,#2149e6);--co2:light-dark(#0c2fb0,#5b7cff);--pale:light-dark(#eef2ff,#121a33);--rule:light-dark(#d6ddf5,#26304f)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e9ecf8);--soft:light-dark(#4a5068,#a5acc6);--co:light-dark(#1240e0,#2149e6);--co2:light-dark(#0c2fb0,#5b7cff);--pale:light-dark(#eef2ff,#121a33);--rule:light-dark(#d6ddf5,#26304f);--pink:#e0186f;--orange:#ff6b1a;--sun:#ffc61a;--green:#12a26b;--pinkT:light-dark(#c0105c,#ff6fae);--orangeT:light-dark(#b84700,#ff9a5c);--sunT:light-dark(#8a5d00,#ffd65c);--greenT:light-dark(#0a7a50,#4fd99c);--tPink:light-dark(#fde8f1,#2a0f1d);--tSun:light-dark(#fff5d6,#26200c);--tGreen:light-dark(#e2f6ec,#0c2219)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -51,12 +51,12 @@ nav a:hover,nav a:focus-visible{opacity:1;text-decoration:underline}
 .stage{position:relative;aspect-ratio:420/560;max-height:640px;width:100%;justify-self:center}
 .stage svg{position:absolute;inset:0;width:100%;height:100%}
 .limb{stroke:rgba(255,255,255,.28);stroke-linecap:round;fill:none}
-.puc rect{fill:#fff}
-.puc text{font:700 11px "Space Grotesk",sans-serif;fill:var(--co);text-anchor:middle;dominant-baseline:central}
-.puc .ring{transform-box:fill-box;transform-origin:center;fill:none;stroke:#fff;stroke-width:2;opacity:0}
+.puc rect{fill:var(--pf,#fff)}
+.puc text{font:700 11px "Space Grotesk",sans-serif;fill:var(--pt,#1240e0);text-anchor:middle;dominant-baseline:central}
+.puc .ring{transform-box:fill-box;transform-origin:center;fill:none;stroke:var(--pf,#fff);stroke-width:2;opacity:0}
 .puc.on .ring{animation:ping 1.6s ease-out}
 .puc{cursor:pointer}
-.puc:hover rect,.puc:focus rect{fill:#dfe6ff}
+.puc:hover rect,.puc:focus rect{stroke:#fff;stroke-width:3}
 .arc{fill:none;stroke:#fff;stroke-width:2;opacity:.5}
 @keyframes ping{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(2.4)}}
 .tip{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);background:rgba(8,20,80,.55);padding:6px 12px;border-radius:6px;font-size:14px;white-space:nowrap}
@@ -106,6 +106,42 @@ pre code{font-size:14px;overflow-wrap:normal}
 .road li.goal h3{color:var(--co2)}
 @media(max-width:900px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.road{grid-template-columns:minmax(0,1fr)}}
+.stripe{height:26px;background:linear-gradient(to bottom,var(--pink) 0 5px,#fff 5px 6px,var(--orange) 6px 11px,var(--sun) 11px 15px,#0b0d14 15px 16px,var(--green) 16px 21px,#fff 21px 22px,var(--pink) 22px 26px)}
+.stripe.thin{height:10px;background:repeating-linear-gradient(90deg,var(--pink) 0 18px,var(--orange) 18px 36px,var(--sun) 36px 54px,var(--green) 54px 72px,var(--co) 72px 90px)}
+.figs div:nth-child(1) strong{color:var(--sun)}
+.figs div:nth-child(2) strong{color:#ff9ccb}
+.figs div:nth-child(3) strong{color:#7cf0bd}
+.btn.solid{background:var(--sun);border-color:var(--sun);color:#0b0d14}
+.t-pink{background:var(--tPink)}
+.t-sun{background:var(--tSun)}
+.t-green{background:var(--tGreen)}
+.stn:nth-child(1){--c:var(--pink)}
+.stn:nth-child(2){--c:var(--orange)}
+.stn:nth-child(3){--c:var(--green)}
+.stn:nth-child(4){--c:var(--co)}
+.route{border-top:0}
+.stn{border-top:4px solid var(--c)}
+.stn::before{border-color:var(--c)!important}
+.road li:nth-child(6n+1){border-top-color:var(--pink)}
+.road li:nth-child(6n+2){border-top-color:var(--orange)}
+.road li:nth-child(6n+3){border-top-color:var(--sun)}
+.road li:nth-child(6n+4){border-top-color:var(--green)}
+.road li:nth-child(6n+5){border-top-color:var(--co)}
+.road li:nth-child(6n){border-top-color:var(--pink)}
+.road li:nth-child(6n+1) .when{color:var(--pinkT)}
+.road li:nth-child(6n+2) .when{color:var(--orangeT)}
+.road li:nth-child(6n+3) .when{color:var(--sunT)}
+.road li:nth-child(6n+4) .when{color:var(--greenT)}
+.road li{border-top-width:5px}
+.road li.goal{background:var(--tPink);padding-inline:14px;border-radius:0 0 10px 10px}
+.road li.goal h3{color:var(--pinkT)}
+.mission{background:var(--pink)!important}
+.cost.new{background:var(--orange)!important;border-color:var(--orange)!important;color:#1a0800!important}
+.cost.new strong{color:#1a0800!important}
+.tag.use{background:var(--green)}
+.tag.print{background:var(--orange);color:#1a0800}
+.tag.wip{color:var(--pinkT);border-color:var(--pinkT)}
+h2 .hl{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--sun) 70%,transparent) 62%)}
 footer{background:#070a14;color:#c9cfe6;font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between}
 footer a{color:#fff}
@@ -140,11 +176,12 @@ footer a{color:#fff}
   </div>
  </div>
 </header>
+<div class="stripe" aria-hidden="true"></div>
 
 <section class="band" id="why">
  <div class="wrap split">
   <div>
-   <h2>The dancer possesses the knowledge. Someone else owns the means of capturing it.</h2>
+   <h2>The dancer possesses the knowledge. <span class="hl">Someone else owns the means of capturing it.</span></h2>
    <div class="suit">
     <div class="cost"><strong>AUD $5,500</strong><span>proprietary suit, 2020. Used to make <em>Prison X</em>, Sundance 2021. Now dead, and can't be repaired.</span></div>
     <div class="cost new"><strong>USD $350</strong><span>MOPUC prototype in parts, 2026. Every part open, repairable and replaceable.</span></div>
@@ -160,7 +197,8 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band data" id="mission">
+<div class="stripe" aria-hidden="true"></div>
+<section class="band data mission" id="mission">
  <div class="wrap">
   <blockquote>A dance collective could build its own movement archive, preserve its embodied cultural knowledge, and license its data directly to AI companies or refuse its use altogether.</blockquote>
   <div>
@@ -170,6 +208,7 @@ footer a{color:#fff}
  </div>
 </section>
 
+<div class="stripe" aria-hidden="true"></div>
 <section class="band" id="roadmap">
  <div class="wrap">
   <h2>Stress-tested in production until May 2027</h2>
@@ -185,28 +224,28 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band pale" id="how">
+<section class="band t-pink" id="how">
  <div class="wrap">
   <h2>From a movement to a take in four steps</h2>
   <p>Each puc measures its own orientation with an IMU and sends it over the radio. The computer gathers all fifteen, records them, and maps them onto a skeleton measured for that performer.</p>
   <div class="route">
    <div class="stn">
-    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="30" y="14" width="76" height="68" rx="16" fill="var(--co)"/><rect x="30" y="14" width="76" height="10" rx="5" fill="#fff" opacity=".18"/><rect x="48" y="34" width="40" height="28" rx="4" fill="#fff"/><circle cx="96" cy="26" r="4" fill="#fff"/><path d="M114 32a18 18 0 0 1 0 32M122 24a30 30 0 0 1 0 48" stroke="var(--co)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="30" y="14" width="76" height="68" rx="16" fill="var(--c)"/><rect x="30" y="14" width="76" height="10" rx="5" fill="#fff" opacity=".18"/><rect x="48" y="34" width="40" height="28" rx="4" fill="#fff"/><circle cx="96" cy="26" r="4" fill="#fff"/><path d="M114 32a18 18 0 0 1 0 32M122 24a30 30 0 0 1 0 48" stroke="var(--c)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
     <h3>Pucs</h3>
     <p>An nRF52840 board with an ICM-45686 IMU and a LiPo in a printed shell. Each one runs sensor fusion on board and keeps its own flash log of the take as a backup.</p>
    </div>
    <div class="stn">
-    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="22" y="38" width="80" height="26" rx="6" fill="var(--co)"/><rect x="102" y="43" width="24" height="16" rx="2" fill="var(--soft)"/><circle cx="38" cy="51" r="4" fill="#fff"/><path d="M60 28a14 14 0 0 1 22 0M52 18a28 28 0 0 1 38 0" stroke="var(--co)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="22" y="38" width="80" height="26" rx="6" fill="var(--c)"/><rect x="102" y="43" width="24" height="16" rx="2" fill="var(--soft)"/><circle cx="38" cy="51" r="4" fill="#fff"/><path d="M60 28a14 14 0 0 1 22 0M52 18a28 28 0 0 1 38 0" stroke="var(--c)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
     <h3>Receiver</h3>
     <p>A Holyiot nRF52840 USB dongle collects every puc over Nordic's ESB radio and hands the data to the computer as a HID device.</p>
    </div>
    <div class="stn">
-    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="14" y="10" width="120" height="70" rx="6" fill="var(--co)"/><rect x="22" y="18" width="104" height="54" rx="2" fill="var(--bg)"/><path d="M28 56l12-14 10 8 12-20 12 16 10-6 12 10 14-8" stroke="var(--co)" stroke-width="3" fill="none" stroke-linejoin="round"/><circle cx="112" cy="28" r="6" fill="#e5383b"/><rect x="58" y="80" width="32" height="8" fill="var(--co)"/></svg>
+    <svg viewBox="0 0 150 96" aria-hidden="true"><rect x="14" y="10" width="120" height="70" rx="6" fill="var(--c)"/><rect x="22" y="18" width="104" height="54" rx="2" fill="var(--bg)"/><path d="M28 56l12-14 10 8 12-20 12 16 10-6 12 10 14-8" stroke="var(--c)" stroke-width="3" fill="none" stroke-linejoin="round"/><circle cx="112" cy="28" r="6" fill="#e5383b"/><rect x="58" y="80" width="32" height="8" fill="var(--c)"/></svg>
     <h3>Recorder</h3>
     <p>A Python monitor shows every puc live in the browser, with a record button. Each take is saved as plain CSV and JSON files.</p>
    </div>
    <div class="stn">
-    <svg viewBox="0 0 150 96" aria-hidden="true" stroke="var(--co)" stroke-width="4" stroke-linecap="round" fill="none"><circle cx="75" cy="14" r="8"/><path d="M75 22v34M75 30l-22 12-8 16M75 30l22-10 10-14M75 56l-14 18-2 18M75 56l12 18 12 14"/><g fill="var(--co)" stroke="none"><circle cx="75" cy="40" r="4"/><circle cx="64" cy="36" r="3.5"/><circle cx="86" cy="25" r="3.5"/><circle cx="68" cy="65" r="3.5"/><circle cx="81" cy="65" r="3.5"/></g></svg>
+    <svg viewBox="0 0 150 96" aria-hidden="true" stroke="var(--c)" stroke-width="4" stroke-linecap="round" fill="none"><circle cx="75" cy="14" r="8"/><path d="M75 22v34M75 30l-22 12-8 16M75 30l22-10 10-14M75 56l-14 18-2 18M75 56l12 18 12 14"/><g fill="var(--c)" stroke="none"><circle cx="75" cy="40" r="4"/><circle cx="64" cy="36" r="3.5"/><circle cx="86" cy="25" r="3.5"/><circle cx="68" cy="65" r="3.5"/><circle cx="81" cy="65" r="3.5"/></g></svg>
     <h3>Skeleton</h3>
     <p>A 15-segment body model, one segment per puc, fitted to each performer from a single camera take so the motion lands on their real proportions.</p>
    </div>
@@ -226,9 +265,9 @@ footer a{color:#fff}
    <table class="stack">
     <thead><tr><th>Part</th><th>What it is</th><th>Status</th></tr></thead>
     <tbody>
-     <tr><td>Puc</td><td>ProMicro nRF52840 with a stacked ICM-45686 IMU over SPI, LiPo battery</td><td><span class="tag">In use</span></td></tr>
-     <tr><td>Receiver</td><td>Holyiot 21017 nRF52840 USB dongle</td><td><span class="tag">In use</span></td></tr>
-     <tr><td>Case</td><td>Shell, numbered base plates 01 to 20, charging dock, as STL files</td><td><span class="tag">Printable</span></td></tr>
+     <tr><td>Puc</td><td>ProMicro nRF52840 with a stacked ICM-45686 IMU over SPI, LiPo battery</td><td><span class="tag use">In use</span></td></tr>
+     <tr><td>Receiver</td><td>Holyiot 21017 nRF52840 USB dongle</td><td><span class="tag use">In use</span></td></tr>
+     <tr><td>Case</td><td>Shell, numbered base plates 01 to 20, charging dock, as STL files</td><td><span class="tag print">Printable</span></td></tr>
      <tr><td>Custom board</td><td>Raytac nRF52840 module, ICM-45688-P IMU, QMC6309 magnetometer, MCP73831 charger, pogo-pin dock pads for charging and flashing</td><td><span class="tag wip">In design</span></td></tr>
     </tbody>
    </table>
@@ -236,7 +275,7 @@ footer a{color:#fff}
  </div>
 </section>
 
-<section class="band pale" id="software">
+<section class="band t-sun" id="software">
  <div class="wrap">
   <h2>Firmware and software</h2>
   <p>The firmware builds on the SlimeVR nRF tracker and receiver. MOPUC keeps its changes as small patches, so it can follow upstream.</p>
@@ -294,7 +333,7 @@ python3 -m venv .venv
  </div>
 </section>
 
-<section class="band pale" id="credits">
+<section class="band t-green" id="credits">
  <div class="wrap split">
   <div>
    <h2>Open, without asking permission</h2>
@@ -307,6 +346,7 @@ python3 -m venv .venv
  </div>
 </section>
 
+<div class="stripe thin" aria-hidden="true"></div>
 <footer class="band" style="padding-block:28px">
  <div class="wrap"><span>© 2026 Daniel Fallshaw · Built in Cochabamba, Bolivia · Apache-2.0</span><span><a href="https://github.com/d3lue/mopuc">Source on GitHub</a> · <a href="https://github.com/d3lue/mopuc/issues">Questions and issues</a></span></div>
 </footer>
@@ -322,6 +362,8 @@ python3 -m venv .venv
  const P=[["pelvis",J.pel],["chest",J.chest],["left upper arm",mid("shL","elL")],["left forearm",mid("elL","wrL")],["left hand",mid("wrL","haL")],
   ["right upper arm",mid("shR","elR")],["right forearm",mid("elR","wrR")],["right hand",mid("wrR","haR")],["left thigh",mid("hipL","knL")],["left shank",mid("knL","anL")],
   ["left foot",mid("anL","toL")],["right thigh",mid("hipR","knR")],["right shank",mid("knR","anR")],["right foot",mid("anR","toR")],["head",J.head]];
+ const Y=["#ffc61a","#0b0d14"],K=["#ff4f9a","#fff"],O=["#ff7a2e","#1a0800"],G=["#2fd08f","#04170e"],W=["#fff","#1240e0"];
+ const C=[Y,Y,K,K,K,O,O,O,G,G,G,W,W,W,Y];
  document.getElementById("body").innerHTML=
   '<line x1="0" y1="516" x2="420" y2="516" stroke="rgba(255,255,255,.35)" stroke-width="2"/>'+
   segs.map(([a,b,w])=>`<line class="limb" x1="${J[a][0]}" y1="${J[a][1]}" x2="${J[b][0]}" y2="${J[b][1]}" stroke-width="${w}"/>`).join("")+
@@ -330,7 +372,7 @@ python3 -m venv .venv
   '<g transform="translate(352 470)"><rect x="-22" y="0" width="44" height="18" rx="4" fill="#fff"/><rect x="22" y="4" width="14" height="10" fill="rgba(255,255,255,.6)"/><circle cx="-12" cy="9" r="3" fill="#1240e0"/>'+
   '<path class="arc" d="M-10 -10a14 14 0 0 1 20 0"/><path class="arc" d="M-20 -20a28 28 0 0 1 40 0"/><path class="arc" d="M-30 -30a42 42 0 0 1 60 0"/></g>';
  document.getElementById("pucs").innerHTML=P.map(([n,[x,y]],i)=>
-  `<g class="puc" tabindex="0" data-i="${i}" role="button" aria-label="Puc ${i+1}: ${n}" transform="translate(${x} ${y})"><rect class="ring" x="-12" y="-12" width="24" height="24" rx="7"/><rect x="-12" y="-12" width="24" height="24" rx="7"/><text>${String(i+1).padStart(2,"0")}</text></g>`).join("");
+  `<g class="puc" style="--pf:${C[i][0]};--pt:${C[i][1]}" tabindex="0" data-i="${i}" role="button" aria-label="Puc ${i+1}: ${n}" transform="translate(${x} ${y})"><rect class="ring" x="-12" y="-12" width="24" height="24" rx="7"/><rect x="-12" y="-12" width="24" height="24" rx="7"/><text>${String(i+1).padStart(2,"0")}</text></g>`).join("");
  const tip=document.getElementById("tip"),g=[...document.querySelectorAll(".puc")];
  const show=i=>{tip.textContent=`Puc ${String(i+1).padStart(2,"0")} · ${P[i][0]}`;const el=g[i];el.classList.remove("on");void el.getBoundingClientRect();el.classList.add("on")};
  g.forEach((el,i)=>{el.addEventListener("click",()=>{auto=false;show(i)});el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();auto=false;show(i)}})});
